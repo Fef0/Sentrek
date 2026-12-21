@@ -674,7 +674,7 @@
     <string name="settings_hud_compass">Bussola in alto</string>
     <string name="settings_hud_compass_hint">Quando la tua posizione è sulla mappa: una striscia in alto con la direzione in cui punta il telefono e le cime, i rifugi e l’acqua da quella parte.</string>
     <string name="settings_altimeter">Altitudine</string>
-    <string name="settings_altimeter_hint">Quando la tua posizione è sulla mappa: la tua quota, sotto il pulsante della mappa. Dal barometro se il telefono ce l’ha (non con il risparmio batteria o la modalità estrema), altrimenti dal terreno della mappa, altrimenti dal GPS.</string>
+    <string name="settings_altimeter_hint">Quando la tua posizione è sulla mappa: la tua quota, accanto alla barra della scala. Dal barometro se il telefono ce l’ha (non con il risparmio batteria o la modalità estrema), altrimenti dal terreno della mappa, altrimenti dal GPS.</string>
     <string name="altimeter_barometer">barometro</string>
     <string name="altimeter_map">mappa</string>
     <string name="altimeter_gps">GPS</string>

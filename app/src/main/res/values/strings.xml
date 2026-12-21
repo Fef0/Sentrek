@@ -681,7 +681,7 @@
     <string name="settings_hud_compass">Compass strip</string>
     <string name="settings_hud_compass_hint">When your position is on the map: a strip at the top with where the phone points, and the peaks, huts and water that way.</string>
     <string name="settings_altimeter">Altitude</string>
-    <string name="settings_altimeter_hint">When your position is on the map: your height above sea level, under the map button. From the barometer if the phone has one (not in Battery saver or Stamina mode), otherwise from the map’s terrain, otherwise from the GPS.</string>
+    <string name="settings_altimeter_hint">When your position is on the map: your height above sea level, next to the scale bar. From the barometer if the phone has one (not in Battery saver or Stamina mode), otherwise from the map’s terrain, otherwise from the GPS.</string>
     <string name="altimeter_barometer">barometer</string>
     <string name="altimeter_map">map</string>
     <string name="altimeter_gps">GPS</string>

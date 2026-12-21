@@ -418,6 +418,9 @@ fun MapScreen(
     val hudOn by remember { derivedStateOf { showHudCompass && hasLocation && lastFix.value != null && !plan.active } }
     val showAltimeter by viewModel.showAltimeter.collectAsStateWithLifecycle()
     val shownStretch by viewModel.shownStretch.collectAsStateWithLifecycle()
+    // How wide the buttons at the top right are: the panels at the top stop short of them.
+    var rightColumnWidth by remember { mutableStateOf(0.dp) }
+    val localDensity = LocalDensity.current
     // The altimeter, next to the strip, in the same cases (when turned on).
     val altimeterOn by remember { derivedStateOf { showAltimeter && hasLocation && lastFix.value != null && !plan.active } }
     val showLockButton by viewModel.showLockButton.collectAsStateWithLifecycle()
@@ -648,8 +651,9 @@ fun MapScreen(
                     .safeTopPadding()
                     .padding(horizontal = 12.dp, vertical = 8.dp)
                     // Clear of the compass and the map button, with a gap: touching, they
-                    // read as one thing and a tap meant for one lands on the other.
-                    .padding(end = TouchTarget + 8.dp),
+                    // read as one thing and a tap meant for one lands on the other. Measured,
+                    // as the buttons' size changes with the touch settings.
+                    .padding(end = maxOf(rightColumnWidth - 16.dp, TouchTarget + 8.dp)),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val planRouting by planner.routingLegs.collectAsStateWithLifecycle()
@@ -732,7 +736,16 @@ fun MapScreen(
                     )
                 }
                 // Top left, under any panel. It stays when the other controls fade out.
-                if (showScaleBar) ScaleBar(metersPerPx, night = LocalNightMap.current)
+                // The height here, small, beside the scale bar: shown with the other controls hidden too.
+                if (showScaleBar || altimeterOn) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        if (showScaleBar) ScaleBar(metersPerPx, night = LocalNightMap.current)
+                        if (altimeterOn) {
+                            val altitude by remember { viewModel.altitude() }.collectAsStateWithLifecycle(initialValue = null)
+                            altitude?.let { Altimeter(it, night = LocalNightMap.current) }
+                        }
+                    }
+                }
                 if (slopeTerrain != null && zoom >= MapSlopes.MIN_ZOOM) SlopeLegend()
                 // Maps downloading, wherever they were asked for: how far, a tap from Maps.
                 // Then, for a moment, how it went.
@@ -793,6 +806,7 @@ fun MapScreen(
             Column(
                 Modifier
                     .align(Alignment.TopEnd)
+                    .onSizeChanged { rightColumnWidth = with(localDensity) { it.width.toDp() } }
                     .safeTopPadding()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -833,11 +847,7 @@ fun MapScreen(
                         badge = SentrekIcons.Map,
                     )
                 }
-                // The height here, small, under the map button: a reading, so shown with the controls hidden too.
-                if (altimeterOn) {
-                    val altitude by remember { viewModel.altitude() }.collectAsStateWithLifecycle(initialValue = null)
-                    altitude?.let { Altimeter(it) }
-                }
+
                     // Never forgotten, but small: they change how the whole app behaves. A tap to Settings.
                 PowerBadge(powerMode, onOpenSettings)
             }

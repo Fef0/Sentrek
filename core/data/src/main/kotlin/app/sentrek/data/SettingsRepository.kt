@@ -564,6 +564,14 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         context.settings.edit { it[AUTO_UPDATE_APP] = on }
     }
 
+    /** The update channel: test versions (GitHub pre-releases) too, not only releases. */
+    val betaUpdates: Flow<Boolean> =
+        prefs { it[BETA_UPDATES] ?: false }
+
+    suspend fun setBetaUpdates(on: Boolean) {
+        context.settings.edit { it[BETA_UPDATES] = on }
+    }
+
     /**
      * Big downloads on mobile data too. Off: map and app updates wait for Wi-Fi, and maps the
      * user downloads ask first.
@@ -708,6 +716,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val MAP_REMINDERS = booleanPreferencesKey("map_reminders")
         val AUTO_UPDATE_MAPS = booleanPreferencesKey("auto_update_maps")
         val AUTO_UPDATE_APP = booleanPreferencesKey("auto_update_app")
+        val BETA_UPDATES = booleanPreferencesKey("beta_updates")
         val USE_MOBILE_DATA = booleanPreferencesKey("use_mobile_data")
         val MAP_REMINDER_SNOOZED = longPreferencesKey("map_reminder_snoozed")
         val ROTATION_LOCKED = booleanPreferencesKey("rotation_locked")

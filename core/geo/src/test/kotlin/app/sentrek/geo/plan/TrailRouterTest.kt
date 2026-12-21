@@ -36,6 +36,33 @@ class TrailRouterTest {
     }
 
     @Test
+    fun `joins a path that stops a few metres short of another`() {
+        // A long east-west trail, and a hut's path coming down from the north, stopping 10 m short of it.
+        val trail = TrailLine(listOf(m(0.0, 0.0), m(1000.0, 0.0)))
+        val hut = TrailLine(listOf(m(500.0, 300.0), m(500.0, 10.0)))
+        val route = must(TrailGraph(listOf(trail, hut)).route(m(0.0, 0.0), m(500.0, 300.0), 30.0))
+        near(m(500.0, 300.0), route.last())
+        assertEquals(800.0, Geo.length(route), 5.0)
+    }
+
+    @Test
+    fun `reaches a place past a scrap of path that leads nowhere`() {
+        // A trail ends 35 m from a hut; at the hut's door, a 2 m bit of path joined to nothing.
+        val trail = TrailLine(listOf(m(0.0, 0.0), m(500.0, 0.0), m(500.0, 265.0)))
+        val doorstep = TrailLine(listOf(m(498.0, 296.0), m(500.0, 296.0)))
+        val route = must(TrailGraph(listOf(trail, doorstep)).route(m(0.0, 0.0), m(500.0, 300.0), 300.0))
+        near(m(500.0, 265.0), route.last())
+    }
+
+    @Test
+    fun `doesn't join paths far apart`() {
+        // The same, 40 m short: a real gap (a river, a cliff), not a slip in the data.
+        val trail = TrailLine(listOf(m(0.0, 0.0), m(1000.0, 0.0)))
+        val hut = TrailLine(listOf(m(500.0, 300.0), m(500.0, 40.0)))
+        assertNull(TrailGraph(listOf(trail, hut)).route(m(0.0, 0.0), m(500.0, 300.0), 30.0))
+    }
+
+    @Test
     fun `joins a line ending on another one without a shared vertex`() {
         // A long east-west trail, and a side trail ending on it 1 m off, between its vertices.
         val main = TrailLine(listOf(m(0.0, 0.0), m(1000.0, 0.0)))

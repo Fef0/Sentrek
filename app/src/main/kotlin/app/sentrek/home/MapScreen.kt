@@ -355,6 +355,17 @@ fun MapScreen(
                 if (ask.straightIfNone) straight() else Toast.makeText(context, R.string.way_no_gps, Toast.LENGTH_LONG).show()
             }
             if (!locationAllowed) return@collectLatest noGps()
+            // Location off: no fix will come. Said at once, with the way to switch it on.
+            if (!viewModel.isGpsOn()) {
+                if (ask.straightIfNone) straight()
+                confirm = Confirmation(
+                    title = context.getString(R.string.way_location_off_title),
+                    text = context.getString(R.string.way_location_off_text),
+                    confirmLabel = context.getString(R.string.way_location_off_settings),
+                    onConfirm = { openLocationSettings(context) },
+                )
+                return@collectLatest
+            }
             wayThere = WayThere.Finding(target)
             // A fix of the last couple of minutes, or the next one: the map asks for them while it shows.
             val fresh = { fix: Location -> System.currentTimeMillis() - fix.time < WAY_FIX_FRESH_MS }
@@ -371,7 +382,12 @@ fun MapScreen(
             if (stats == null && ask.straightIfNone) return@collectLatest straight()
             // One line to the place: the straight one to it goes.
             if (stats != null && goTo?.position == target.position) viewModel.goTo(null)
-            wayThere = if (stats != null) WayThere.Found(target, stats) else WayThere.NotFound(target)
+            wayThere = if (stats != null) {
+                WayThere.Found(target, stats)
+            } else {
+                // Not downloaded where the user is or where they're going: that's why, then.
+                WayThere.NotFound(target, notDownloaded = listOf(from, target.position).firstOrNull { RegionGrid.cellAt(it) !in downloadedCells })
+            }
             val shown = stats?.dense ?: listOf(from, target.position)
             TrackRepository.bounds(shown)?.let { box ->
                 m.animateCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.from(box.north, box.east, box.south, box.west), WAY_PADDING_PX))
@@ -637,6 +653,7 @@ fun MapScreen(
                         },
                         onStraightLine = { wayThere = null; startGoTo(way.target) },
                         onClose = { wayThere = null },
+                        onDownload = { wayThere = null; onDownloadArea(it) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

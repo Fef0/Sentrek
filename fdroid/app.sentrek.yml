@@ -206,7 +206,7 @@ Builds:
 AllowedAPKSigningKeys: 74e093678be51816e75b0870b663eaab89f6cd71e00b32c32719f2c796ec65d5
 
 AutoUpdateMode: Version
-UpdateCheckMode: Tags
+UpdateCheckMode: Tags ^v[0-9.]+$
 VercodeOperation:
   - 10*%c+1
   - 10*%c+2

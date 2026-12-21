@@ -397,6 +397,9 @@ class HomeViewModel @Inject constructor(
         _goTo.value = target
     }
 
+    /** The phone's location switched on: without it no fix ever comes. */
+    fun isGpsOn(): Boolean = location.isGpsOn()
+
     /** "Take me there": the map works the way out (see WayThere), then this goes back to null. */
     val wayThereAsked = MutableStateFlow<WayAsk?>(null)
 

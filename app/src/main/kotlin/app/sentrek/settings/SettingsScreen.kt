@@ -123,6 +123,13 @@ class SettingsViewModel @Inject constructor(
     val autoUpdateApp: StateFlow<Boolean> =
         settings.autoUpdateApp.stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
+    val betaUpdates: StateFlow<Boolean> =
+        settings.betaUpdates.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun setBetaUpdates(on: Boolean) {
+        viewModelScope.launch { settings.setBetaUpdates(on) }
+    }
+
     fun setAutoUpdateApp(on: Boolean) {
         viewModelScope.launch { settings.setAutoUpdateApp(on) }
     }
@@ -892,6 +899,13 @@ private fun AboutSettings(viewModel: SettingsViewModel, onBack: () -> Unit, onSh
                 hint = stringResource(R.string.settings_auto_update_app_hint),
                 checked = autoUpdate,
                 onChange = viewModel::setAutoUpdateApp,
+            )
+            val beta by viewModel.betaUpdates.collectAsStateWithLifecycle()
+            ToggleRow(
+                title = stringResource(R.string.settings_beta_updates),
+                hint = stringResource(R.string.settings_beta_updates_hint),
+                checked = beta,
+                onChange = viewModel::setBetaUpdates,
             )
             val check by viewModel.updater.check.collectAsStateWithLifecycle()
             val version = newVersion?.version

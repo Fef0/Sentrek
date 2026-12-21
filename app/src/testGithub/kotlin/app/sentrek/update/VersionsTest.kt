@@ -20,8 +20,23 @@ class VersionsTest {
         assertFalse(Versions.isNewer("v0.26.0", "0.26.0"))
         assertFalse(Versions.isNewer("0.26", "0.26.0"))
         assertFalse(Versions.isNewer("0.25.9", "0.26.0"))
+        assertFalse(Versions.isNewer("v0.27.0-rc.1", "0.26.0"))
         assertFalse(Versions.isNewer("v0.27.0-beta", "0.26.0"))
         assertFalse(Versions.isNewer("", "0.26.0"))
+    }
+
+    @Test
+    fun betas() {
+        assertTrue(Versions.isNewer("v0.28.0-beta.1", "0.27.0"))
+        assertTrue(Versions.isNewer("0.28.0-beta.2", "0.28.0-beta.1"))
+        assertTrue(Versions.isNewer("0.28.0", "0.28.0-beta.2"))
+        assertTrue(Versions.isNewer("0.28.1", "0.28.0-beta.2"))
+        assertFalse(Versions.isNewer("0.28.0-beta.1", "0.28.0"))
+        assertFalse(Versions.isNewer("0.28.0-beta.1", "0.28.0-beta.1"))
+        assertFalse(Versions.isNewer("0.27.5", "0.28.0-beta.1"))
+        assertTrue(Versions.isBeta("v0.28.0-beta.3"))
+        assertFalse(Versions.isBeta("v0.28.0"))
+        assertEquals("Sentrek-0.28.0-beta.1-arm64.apk", Versions.assetName("v0.28.0-beta.1", 412))
     }
 
     @Test

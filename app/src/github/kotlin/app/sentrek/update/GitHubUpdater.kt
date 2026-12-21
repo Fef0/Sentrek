@@ -38,6 +38,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import org.json.JSONArray
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -108,6 +111,17 @@ class GitHubUpdater @Inject constructor(
                 enabled = on
                 mobileData = mobile
                 if (on) scheduleCheck() else jobs.cancel(JOB_CHECK)
+            }
+        }
+        // Back to releases only: a test version found and not installed isn't offered any more.
+        scope.launch {
+            settings.betaUpdates.collect { beta ->
+                val found = prefs.getString(KEY_FOUND, null)
+                if (!beta && found != null && Versions.isBeta(found)) {
+                    prefs.edit().remove(KEY_FOUND).remove(KEY_CHANGES).apply()
+                    if (_newVersion.value?.version == found) _newVersion.value = null
+                    release = null
+                }
             }
         }
     }
@@ -290,18 +304,36 @@ class GitHubUpdater @Inject constructor(
         .header("User-Agent", "Sentrek/${BuildConfig.VERSION_NAME}")
         .build()
 
+    /**
+     * The newest release; on the beta channel, the newest of the recent ones, test versions
+     * (GitHub pre-releases) included. Blocking: called off the main thread.
+     */
     private fun latest(): Release? {
-        val call = http.newCall(request(BuildConfig.RELEASES_URL).newBuilder().header("Accept", "application/vnd.github+json").build())
-        call.execute().use { response ->
-            if (!response.isSuccessful) return null
-            val json = JSONObject(response.body?.string() ?: return null)
-            if (json.optBoolean("draft") || json.optBoolean("prerelease")) return null
-            val list = json.optJSONArray("assets") ?: return null
-            val assets = (0 until list.length()).map(list::getJSONObject).associate {
-                it.getString("name") to Asset(it.getString("browser_download_url"), it.optLong("size"))
-            }
-            return Release(json.getString("tag_name").trim().removePrefix("v"), assets, Versions.changes(json.optString("body")))
+        val beta = runBlocking { settings.betaUpdates.first() }
+        if (!beta) {
+            val json = JSONObject(get(BuildConfig.RELEASES_URL) ?: return null)
+            return release(json)?.takeIf { !json.optBoolean("prerelease") }
         }
+        val list = JSONArray(get(BuildConfig.RELEASES_URL.removeSuffix("/latest") + "?per_page=$RECENT_RELEASES") ?: return null)
+        return (0 until list.length()).mapNotNull { release(list.getJSONObject(it)) }
+            .filter { Versions.parse(it.version) != null }
+            .reduceOrNull { newest, other -> if (Versions.isNewer(other.version, newest.version)) other else newest }
+    }
+
+    /** The body of [url] from GitHub's API; null when it doesn't answer. */
+    private fun get(url: String): String? =
+        http.newCall(request(url).newBuilder().header("Accept", "application/vnd.github+json").build()).execute().use { response ->
+            if (response.isSuccessful) response.body?.string() else null
+        }
+
+    /** One release of the list; null for a draft, or one without files. */
+    private fun release(json: JSONObject): Release? {
+        if (json.optBoolean("draft")) return null
+        val list = json.optJSONArray("assets") ?: return null
+        val assets = (0 until list.length()).map(list::getJSONObject).associate {
+            it.getString("name") to Asset(it.getString("browser_download_url"), it.optLong("size"))
+        }
+        return Release(json.getString("tag_name").trim().removePrefix("v"), assets, Versions.changes(json.optString("body")))
     }
 
     private fun download(asset: Asset, progress: (Float) -> Unit): Boolean {
@@ -409,6 +441,8 @@ class GitHubUpdater @Inject constructor(
         /** Earlier versions' background install. */
         private const val OLD_JOB_INSTALL = 7102
 
+        /** On the beta channel, the newest among this many recent releases. */
+        private const val RECENT_RELEASES = 15
         private const val KEY_CHECKED = "checked"
         private const val KEY_READY = "ready"
         private const val KEY_FOUND = "found"

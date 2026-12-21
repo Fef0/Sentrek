@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.sentrek.R
+import app.sentrek.geo.LatLon
 import app.sentrek.feature.planner.R as PlannerR
 import app.sentrek.planner.PlanStats
 import app.sentrek.ui.Format
@@ -41,8 +42,11 @@ sealed interface WayThere {
 
     data class Found(override val target: GoTo, val stats: PlanStats) : WayThere
 
-    /** The paths don't join up, or none are known there. */
-    data class NotFound(override val target: GoTo) : WayThere
+    /**
+     * The paths don't join up, or none are known there. [notDownloaded]: a spot of the way
+     * (where the user is, or the place) in an area that isn't downloaded: its paths aren't known.
+     */
+    data class NotFound(override val target: GoTo, val notDownloaded: LatLon? = null) : WayThere
 }
 
 /**
@@ -59,6 +63,8 @@ fun WayTherePanel(
     onFollow: () -> Unit,
     onStraightLine: () -> Unit,
     onClose: () -> Unit,
+    /** Opens Maps on the area that isn't downloaded. */
+    onDownload: (LatLon) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -101,7 +107,13 @@ fun WayTherePanel(
                         }
                     }
                     is WayThere.NotFound -> {
-                        Text(stringResource(R.string.way_none), style = MaterialTheme.typography.bodyLarge)
+                        val missing = way.notDownloaded
+                        Text(stringResource(if (missing != null) R.string.way_not_downloaded else R.string.way_none), style = MaterialTheme.typography.bodyLarge)
+                        if (missing != null) {
+                            Button(onClick = { onDownload(missing) }, modifier = Modifier.heightIn(min = TouchTarget)) {
+                                Text(stringResource(R.string.area_download))
+                            }
+                        }
                         OutlinedButton(onClick = onStraightLine, modifier = Modifier.heightIn(min = TouchTarget)) {
                             Text(stringResource(R.string.way_straight_line))
                         }

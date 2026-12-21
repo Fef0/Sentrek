@@ -11,8 +11,12 @@
     <string name="way_close">Close the way</string>
     <string name="way_follow">Follow</string>
     <string name="way_follow_failed">Couldn\'t start following the way. Try again.</string>
+    <string name="way_not_downloaded">No way found: the area there isn\'t downloaded, so its paths aren\'t known. Download it to find the way.</string>
     <string name="way_none">No way along the paths. The paths there may not be downloaded, or they don\'t join up.</string>
     <string name="way_straight_line">Show the straight line</string>
+    <string name="way_location_off_title">Location is off</string>
+    <string name="way_location_off_text">Take me there needs your position. Turn location on, then try again.</string>
+    <string name="way_location_off_settings">Turn on location</string>
     <string name="way_no_gps">No GPS position yet. Try again once the GPS has found you.</string>
     <string name="search_take_me_there">Take me there along the paths</string>
     <string name="goto_arrived">You’re there</string>
@@ -603,6 +607,8 @@
     </plurals>
     <string name="map_download_open">Open Maps</string>
     <string name="settings_auto_update_app">Tell me about new versions</string>
+    <string name="settings_beta_updates">Beta versions</string>
+    <string name="settings_beta_updates_hint">Also offers test versions of Sentrek, before they come out for everyone: new things first, but they may have bugs. Turn it off to wait for the next release; nothing older is installed.</string>
     <string name="settings_auto_update_app_hint">Looks for a new version on GitHub at most twice a day, on Wi-Fi, and tells you with a notification. Nothing is downloaded or installed until you say so.</string>
     <string name="settings_install_update">Update to Sentrek %1$s</string>
     <string name="settings_downloads">Downloads</string>

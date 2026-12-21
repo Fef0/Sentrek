@@ -52,6 +52,8 @@ data class RouteOptions(
  * The path network from map tile lines, for routing a planned leg along trails. Tile data
  * has no topology: lines meet where they share a vertex, and a vertex lying on another line
  * (within [JOIN_M]) is joined to it too, since simplification can drop the shared vertex.
+ * A path that stops just short of another (within [GAP_M]: the map data's small gaps, a
+ * hut's path drawn to its door) is joined to it as well.
  */
 class TrailGraph(lines: List<TrailLine>) {
     private val lat0 = lines.firstOrNull()?.points?.firstOrNull()?.lat ?: 0.0
@@ -88,6 +90,8 @@ class TrailGraph(lines: List<TrailLine>) {
         }
         indexSegments()
         joinVerticesOnLines()
+        indexSegments()
+        joinLooseEnds()
         indexSegments()
     }
 
@@ -154,8 +158,14 @@ class TrailGraph(lines: List<TrailLine>) {
         val blocked = blockedSegments(options.avoided)
         // Onto a path that may be used: a closed one or a via ferrata to avoid is no start.
         val usable = { seg: Segment -> seg.key !in blocked && allowed(seg.kind, options) }
-        val start = snap(x(from), y(from), maxSnapM, usable) ?: return null
-        val end = snap(x(to), y(to), maxSnapM, usable) ?: return null
+        // Each end onto the nearest line that joins the other's: the nearest of all may be a
+        // scrap leading nowhere (a hut's doorstep, a bit of path cut off in the data).
+        val starts = nearestByPart(x(from), y(from), maxSnapM, usable)
+        val ends = nearestByPart(x(to), y(to), maxSnapM, usable)
+        val part = starts.keys.filter { it in ends }
+            .minByOrNull { starts.getValue(it).distance + ends.getValue(it).distance } ?: return null
+        val start = starts.getValue(part)
+        val end = ends.getValue(part)
 
         // Two extra nodes where the leg meets the network, linked to their segment's ends.
         val s = xs.size
@@ -331,6 +341,74 @@ class TrailGraph(lines: List<TrailLine>) {
         }
     }
 
+    /**
+     * Joins each line end that meets nothing to the nearest other line within [GAP_M]: on the
+     * ground the two paths meet; in the data one stops a few metres short. Without this, the
+     * way there is cut off.
+     */
+    private fun joinLooseEnds() {
+        val joins = ArrayList<Pair<Int, Snap>>()
+        for (n in xs.indices) {
+            val own = edges[n].singleOrNull() ?: continue
+            val near = snap(xs[n], ys[n], GAP_M) { it.a != n && it.b != n && it.a != own.to && it.b != own.to } ?: continue
+            if (near.distance > JOIN_M) joins += n to near
+        }
+        for ((n, at) in joins) {
+            val seg = at.segment
+            // Onto the line: at its nearer end when the foot is (about) there, else a new point splitting it.
+            val onto = when {
+                at.t <= 0.0 -> seg.a
+                at.t >= 1.0 -> seg.b
+                !edges[seg.a].any { it.to == seg.b } -> continue
+                else -> node(at.x, at.y).also { mid ->
+                    if (mid == seg.a || mid == seg.b) return@also
+                    unlink(seg.a, seg.b)
+                    segments.remove(seg)
+                    link(seg.a, mid, seg.kind)
+                    link(mid, seg.b, seg.kind)
+                }
+            }
+            if (onto != n) link(n, onto, edges[n].first().kind)
+        }
+    }
+
+    /** Which connected part of the network each node is in: lines that join each other share one. */
+    private val parts: IntArray by lazy {
+        val part = IntArray(xs.size) { -1 }
+        var next = 0
+        for (start in xs.indices) {
+            if (part[start] >= 0) continue
+            val stack = ArrayDeque<Int>()
+            stack += start
+            part[start] = next
+            while (stack.isNotEmpty()) {
+                val n = stack.removeLast()
+                for (edge in edges[n]) if (part[edge.to] < 0) {
+                    part[edge.to] = next
+                    stack += edge.to
+                }
+            }
+            next++
+        }
+        part
+    }
+
+    /** Where each connected part of the network passes nearest to (x, y), within [maxM]. */
+    private fun nearestByPart(x: Double, y: Double, maxM: Double, usable: (Segment) -> Boolean): Map<Int, Snap> {
+        val best = HashMap<Int, Snap>()
+        for (i in segmentsNear(x, y, maxM)) {
+            val seg = segments[i]
+            if (!usable(seg)) continue
+            val (t, d) = project(x, y, seg)
+            if (d > maxM) continue
+            val part = parts[seg.a]
+            if (best[part]?.let { d < it.distance } != false) {
+                best[part] = Snap(seg, t, xs[seg.a] + (xs[seg.b] - xs[seg.a]) * t, ys[seg.a] + (ys[seg.b] - ys[seg.a]) * t, d)
+            }
+        }
+        return best
+    }
+
     private fun snap(x: Double, y: Double, maxM: Double, usable: (Segment) -> Boolean = { true }): Snap? {
         var best: Snap? = null
         for (i in segmentsNear(x, y, maxM)) {
@@ -372,6 +450,9 @@ class TrailGraph(lines: List<TrailLine>) {
         /** Vertices closer than this are the same node: tile coordinates are exact to ~0.5 m. */
         const val QUANTUM_M = 0.5
         const val JOIN_M = 2.0
+
+        /** A line end this close to another line is joined to it: a gap in the data, not on the ground. */
+        const val GAP_M = 15.0
         private const val CELL_M = 25.0
 
         /** How near an avoided spot a path is closed. */

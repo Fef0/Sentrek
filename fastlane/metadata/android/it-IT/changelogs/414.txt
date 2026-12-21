@@ -1,0 +1,4 @@
+• Portami lì chiede di attivare la posizione quando è spenta
+• Se la zona non è scaricata, Portami lì lo dice e propone di scaricarla
+• Corretto: Portami lì poteva non trovare la strada vicino ai rifugi, per brevi sentieri che non portano da nessuna parte
+• Impostazioni › Informazioni › Versioni beta: ricevi in anticipo le versioni di prova

@@ -1,0 +1,4 @@
+• Take me there asks to turn location on when it's off
+• When the area isn't downloaded, Take me there says so and offers to download it
+• Fixed: Take me there could find no way near huts, because of short paths that lead nowhere
+• Settings › About › Beta versions: get test versions early

@@ -535,28 +535,39 @@ class HomeViewModel @Inject constructor(
         if (mode == PowerMode.Normal) pressureReadings() else flowOf(null)
     }
 
-    private fun pressureReadings(): Flow<Barometer> = barometer.pressures().onEach { hPa ->
-        if (barometerOffset == null) {
-            val fix = _lastFix.value ?: return@onEach
-            val ground = elevation.withElevation(listOf(LatLon(fix.latitude, fix.longitude))).firstOrNull()?.ele
-                ?: LocationRepository.altitude(fix)
-                ?: return@onEach
-            barometerOffset = Barometric.offset(hPa, ground)
-        }
-    }.map { hPa -> Barometer(hPa, barometerOffset?.let { Barometric.altitude(hPa) + it }) }
+    private fun pressureReadings(): Flow<Barometer> = barometer.pressures().onEach(::setBarometer)
+        .map { hPa -> Barometer(hPa, barometerOffset?.let { Barometric.altitude(hPa) + it }) }
+
+    /** Sets the barometer against the terrain (or the GPS) once, at the first reading with a fix. */
+    private suspend fun setBarometer(hPa: Double) {
+        if (barometerOffset != null) return
+        val fix = _lastFix.value ?: return
+        val ground = elevation.withElevation(listOf(LatLon(fix.latitude, fix.longitude))).firstOrNull()?.ele
+            ?: LocationRepository.altitude(fix)
+            ?: return
+        barometerOffset = Barometric.offset(hPa, ground)
+    }
 
     /**
      * The height where the user is, for the altimeter, while collected: from the barometer
      * once it's set against the terrain, otherwise the map's terrain under the position,
      * otherwise the GPS. Null without a fix.
+     *
+     * Once per GPS fix, so it's paced as the GPS is (slower in the battery modes): the
+     * barometer gives one reading and goes off again, and only in normal power mode.
      */
     fun altitude(): Flow<Altitude?> {
         var terrainAt: LatLon? = null
         var terrain: Double? = null
-        return combine(_lastFix, barometer().onStart { emit(null) }) { fix, baro -> fix to baro }
-            .map { (fix, baro) ->
+        return combine(_lastFix, settings.powerMode) { fix, mode -> fix to mode }
+            .map { (fix, mode) ->
                 if (fix == null) return@map null
-                baro?.altitude?.let { return@map Altitude(it, Altitude.Source.Barometer) }
+                if (mode == PowerMode.Normal) {
+                    barometer.readOnce()?.let { hPa ->
+                        setBarometer(hPa)
+                        barometerOffset?.let { return@map Altitude(Barometric.altitude(hPa) + it, Altitude.Source.Barometer) }
+                    }
+                }
                 val here = LatLon(fix.latitude, fix.longitude)
                 if (terrainAt == null || Geo.distance(terrainAt!!, here) > TERRAIN_REFRESH_M) {
                     terrainAt = here

@@ -10,6 +10,8 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -41,7 +43,30 @@ class BarometerRepository @Inject constructor(@ApplicationContext context: Conte
         }
     }
 
+    /**
+     * One reading, then the sensor goes off again: for a value paced by something else (each
+     * GPS fix), not a stream. Null without the sensor, or when it doesn't answer in time.
+     */
+    suspend fun readOnce(): Double? {
+        val s = sensor ?: return null
+        val m = manager ?: return null
+        return withTimeoutOrNull(READ_TIMEOUT_MS) {
+            callbackFlow {
+                val listener = object : SensorEventListener {
+                    override fun onSensorChanged(event: SensorEvent) {
+                        event.values.firstOrNull()?.toDouble()?.let { trySend(it) }
+                    }
+
+                    override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
+                }
+                m.registerListener(listener, s, SensorManager.SENSOR_DELAY_NORMAL)
+                awaitClose { m.unregisterListener(listener) }
+            }.first()
+        }
+    }
+
     private companion object {
+        const val READ_TIMEOUT_MS = 2_000L
         const val PERIOD_US = 1_000_000
         const val SMOOTHING = 0.3
     }

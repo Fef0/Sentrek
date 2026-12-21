@@ -12,13 +12,17 @@ import app.sentrek.record.around
 import app.sentrek.home.GoTo
 import app.sentrek.home.WayAsk
 import app.sentrek.home.HomeViewModel
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.WindowManager
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -50,6 +54,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -77,6 +82,7 @@ import app.sentrek.maps.RegionsScreen
 import app.sentrek.record.PlacesScreen
 import app.sentrek.search.SearchScreen
 import app.sentrek.emergency.EmergencyScreen
+import app.sentrek.record.StopReminder
 import app.sentrek.record.TrackRepository
 import app.sentrek.record.TracksScreen
 import app.sentrek.record.showImportResult
@@ -130,9 +136,34 @@ class MainActivity : ComponentActivity() {
     /** Opened from a download notification: Maps, where the areas are. */
     private val openMaps = MutableStateFlow(false)
 
+    /** Opened from the stop reminder: the map asks whether to stop recording. */
+    private val askStop = MutableStateFlow(false)
+
     // The map view to remember. Written at most every few seconds (the camera moves with every
     // fix while following), and at once when the app goes to the background.
     private val cameraToSave = MutableStateFlow<CameraPosition?>(null)
+
+    /** The phone is locked (its lock screen is up, or would be without the map over it). */
+    private val phoneLocked = MutableStateFlow(false)
+
+    private val screenEvents = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = checkPhoneLocked()
+    }
+
+    private fun checkPhoneLocked() {
+        phoneLocked.value = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+    }
+
+    /** Over the lock screen or not: only while following, to look at the map. */
+    private fun showOverLockScreen(show: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(show)
+        } else {
+            @Suppress("DEPRECATION")
+            if (show) window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+        }
+    }
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLanguage.wrap(newBase))
@@ -148,7 +179,19 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             importFrom(intent)
             openMapsFrom(intent)
+            askStopFrom(intent)
         }
+        ContextCompat.registerReceiver(
+            this,
+            screenEvents,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        checkPhoneLocked()
         setContent {
             val textSize by settings.textSize.collectAsStateWithLifecycle(initialValue = TextSize.Default)
             val buttonSize by settings.buttonSize.collectAsStateWithLifecycle(initialValue = ButtonSize.Standard)
@@ -240,6 +283,19 @@ class MainActivity : ComponentActivity() {
                     val home: HomeViewModel = hiltViewModel()
                     val recordingNow by home.recording.collectAsStateWithLifecycle()
                     val followingNow by home.following.collectAsStateWithLifecycle()
+                    val following = followingNow != null
+                    val stopAsked by askStop.collectAsStateWithLifecycle()
+                    LaunchedEffect(stopAsked) {
+                        if (!stopAsked) return@LaunchedEffect
+                        askStop.value = false
+                        screen = Screen.Map
+                        home.stopAsked.value = true
+                    }
+                    LaunchedEffect(following) { showOverLockScreen(following) }
+                    val locked by phoneLocked.collectAsStateWithLifecycle()
+                    val overLockScreen = following && locked
+                    // Over the lock screen there's only the map.
+                    LaunchedEffect(overLockScreen) { if (overLockScreen) screen = Screen.Map }
                     // Back on the map closes the app for good: what it stops is said first.
                     ExitConfirmation(
                         enabled = screen == Screen.Map,
@@ -285,6 +341,19 @@ class MainActivity : ComponentActivity() {
                                     onFocusDone = { focus = null },
                                     zoomKeys = zoomKeys,
                                     visible = screen == Screen.Map,
+                                    overLockScreen = overLockScreen,
+                                    onUnlock = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                        {
+                                            getSystemService(KeyguardManager::class.java)?.requestDismissKeyguard(
+                                                this@MainActivity,
+                                                object : KeyguardManager.KeyguardDismissCallback() {
+                                                    override fun onDismissSucceeded() = checkPhoneLocked()
+                                                },
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
                                 )
                                 }
                             }
@@ -354,7 +423,7 @@ class MainActivity : ComponentActivity() {
                         val language = LocalConfiguration.current.locales[0].language
                         var whatsNew by remember(language) { mutableStateOf(WhatsNew.pending(this@MainActivity, language)) }
                         val changes = whatsNew
-                        if (changes != null && guideSeen && screen == Screen.Map) {
+                        if (changes != null && guideSeen && screen == Screen.Map && !overLockScreen) {
                             WhatsNewDialog(changes, onDismiss = {
                                 WhatsNew.seen(this@MainActivity)
                                 whatsNew = null
@@ -407,6 +476,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        // The PIN screen over the map takes the focus; back from it, the phone may be unlocked.
+        if (hasFocus) checkPhoneLocked()
         if (!hideSystemBars) return
         // Other apps can bring the bars back; so can a dialog or sheet, which has a window of its own.
         if (hasFocus) applySystemBars() else window.decorView.post(::hideBarsInDialogs)
@@ -433,6 +504,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        checkPhoneLocked()
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(screenEvents)
+        super.onDestroy()
+    }
+
     override fun onStop() {
         super.onStop()
         cameraToSave.value?.let { camera -> lifecycleScope.launch { settings.setLastCamera(camera.toSaved()) } }
@@ -442,6 +523,13 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         importFrom(intent)
         openMapsFrom(intent)
+        askStopFrom(intent)
+    }
+
+    private fun askStopFrom(intent: Intent?) {
+        if (intent?.getBooleanExtra(StopReminder.EXTRA_ASK_STOP, false) != true) return
+        intent.removeExtra(StopReminder.EXTRA_ASK_STOP)
+        askStop.value = true
     }
 
     private fun openMapsFrom(intent: Intent?) {

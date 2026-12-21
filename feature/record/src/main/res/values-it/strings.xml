@@ -308,4 +308,7 @@ Pianificane uno sulla mappa, o importa un file GPX o KML.</string>
     <string name="stats_speed_chart">Velocità in ogni escursione, in movimento · tocca un punto</string>
     <string name="stats_average">Media %s</string>
     <string name="section_end">Fine tappa %1$d</string>
+    <string name="stop_reminder_title">Registrazione ancora attiva</string>
+    <string name="stop_reminder_start">Sei di nuovo al punto di partenza. Hai finito? Tocca per fermare la registrazione.</string>
+    <string name="stop_reminder_driving">Da 3 minuti ti muovi alla velocità di un’auto. Hai finito di camminare? Tocca per fermare la registrazione.</string>
 </resources>

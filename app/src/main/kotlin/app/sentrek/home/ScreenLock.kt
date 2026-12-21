@@ -6,15 +6,20 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -133,3 +138,36 @@ fun LockButton(locked: Boolean, onLock: () -> Unit, onUnlock: () -> Unit, onShor
 }
 
 private const val UNLOCK_MS = 1_000
+
+/**
+ * Over the phone's lock screen, while following: the map is there to look at, nothing else
+ * works. [onUnlock] asks Android to unlock the phone; the map stays.
+ */
+@Composable
+fun OverLockScreenNote(onUnlock: (() -> Unit)?, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shadowElevation = 4.dp,
+    ) {
+        Row(
+            Modifier.padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(SentrekIcons.Lock, contentDescription = null)
+            Text(
+                stringResource(R.string.over_lock_note),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (onUnlock != null) {
+                Button(onClick = onUnlock, modifier = Modifier.heightIn(min = TouchTarget)) {
+                    Text(stringResource(R.string.over_lock_unlock))
+                }
+            }
+        }
+    }
+}

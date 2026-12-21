@@ -12,11 +12,13 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -50,6 +52,9 @@ import kotlinx.coroutines.delay
  *
  * [flags] (metres along): where the route's sections end, each a line with its number on top,
  * in orange as on the map.
+ *
+ * [onPick] hears the metres along under the finger while the touch shows, and null when it
+ * goes, so the map can mark the same spot.
  */
 @Composable
 fun ElevationProfile(
@@ -59,6 +64,7 @@ fun ElevationProfile(
     hereLabel: String? = null,
     color: Color = MaterialTheme.colorScheme.primary,
     flags: List<Double> = emptyList(),
+    onPick: ((Double?) -> Unit)? = null,
 ) {
     if (profile.size < 2) return
     val low = profile.minOf { it.second }
@@ -79,6 +85,9 @@ fun ElevationProfile(
         delay(TOUCH_LINGER_MS)
         touched = null
     }
+    val pick by rememberUpdatedState(onPick)
+    LaunchedEffect(touched) { pick?.invoke(touched) }
+    DisposableEffect(Unit) { onDispose { pick?.invoke(null) } }
 
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Column(Modifier.fillMaxWidth(0.18f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {

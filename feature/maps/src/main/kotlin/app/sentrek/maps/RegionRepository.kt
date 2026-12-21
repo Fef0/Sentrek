@@ -1,6 +1,9 @@
 package app.sentrek.maps
 
+import app.sentrek.geo.overlay.LabelledLine
+import app.sentrek.geo.overlay.LabelledLineSource
 import app.sentrek.geo.overlay.OverlayLineSource
+import app.sentrek.geo.overlay.PathsAlong
 import app.sentrek.geo.overlay.OverlayLines
 import app.sentrek.geo.LatLon
 import android.content.Context
@@ -118,7 +121,7 @@ class RegionRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val trailSource: TrailOverlaySource,
     private val connectivity: Connectivity,
-) : OverlayPoiSource, OverlayLineSource, NamedLineSource {
+) : OverlayPoiSource, OverlayLineSource, NamedLineSource, LabelledLineSource {
     private val offline = OfflineManager.getInstance(context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val trailsDir = File(context.filesDir, "trails").apply {
@@ -325,6 +328,17 @@ class RegionRepository @Inject constructor(
             }
     }
 
+    /** The waymarked routes and via ferratas of the downloaded areas in [box], with their lines. */
+    override suspend fun labelledLines(box: BoundingBox): List<LabelledLine> = withContext(Dispatchers.IO) {
+        val files = trailsDir.listFiles { f -> f.name.endsWith(OVERLAY_SUFFIX) }.orEmpty()
+        files.filter { f -> RegionCell.parse(f.name.removeSuffix(OVERLAY_SUFFIX))?.bbox?.intersects(box) == true }
+            .flatMap { file ->
+                runCatching { file.bufferedReader().use { PathsAlong.readOverlay(it, box) } }
+                    .onFailure { Log.w(TAG, "Cannot read routes of ${file.name}", it) }
+                    .getOrDefault(emptyList())
+            }
+    }
+
     /** The via ferratas and waymarked routes of the downloaded areas, for search; a route over several areas in one piece. */
     override suspend fun namedLines(): List<NamedLine> = withContext(Dispatchers.IO) {
         val files = trailsDir.listFiles { f -> f.name.endsWith(OVERLAY_SUFFIX) }.orEmpty()
@@ -404,7 +418,8 @@ class RegionRepository @Inject constructor(
      * in use stay until the new ones are in.
      *
      * What is already current isn't downloaded again: one small request tells which version
-     * of the map OpenFreeMap serves, and trails less than a week old are kept. [onUpToDate]
+     * of the map OpenFreeMap serves, and the details (trails, pistes…) are kept when less than
+     * a week old or when nothing in them changed since (see [detailsCurrent]). [onUpToDate]
      * when that's every area.
      */
     fun update(cells: Collection<RegionCell>, onUpToDate: () -> Unit = {}) {
@@ -413,14 +428,15 @@ class RegionRepository @Inject constructor(
         scope.launch {
             val current = tileVersion()
             val now = System.currentTimeMillis()
+            countsFailed = false
             var upToDate = 0
             for (cell in ready) {
                 val state = _state.value[cell] ?: continue
                 val region = regions[cell] ?: continue
                 val mapCurrent = current != null && current == savedVersion(cell)
-                val trailsCurrent = state.trails == TrailsDownload.Ready && now - trailFile(cell).lastModified() < TRAILS_FRESH_MS
+                val trailsCurrent = state.trails == TrailsDownload.Ready && detailsCurrent(cell, MapKind.Hiking, trailFile(cell), now)
                 val oldExtras = state.extras.filter { (kind, s) ->
-                    s != TrailsDownload.Ready || now - extraFile(cell, kind).lastModified() >= TRAILS_FRESH_MS
+                    s != TrailsDownload.Ready || !detailsCurrent(cell, kind, extraFile(cell, kind), now)
                 }.keys
                 if (mapCurrent && trailsCurrent && oldExtras.isEmpty()) {
                     // Checked today: counts as updated, for the reminders and automatic updates.
@@ -452,8 +468,35 @@ class RegionRepository @Inject constructor(
         }
     }
 
+    /**
+     * [kind]'s details of [cell] ([file]) are still what OpenStreetMap has: downloaded less than
+     * a week ago, or nothing added or edited since (one small question to the server). Past
+     * [FULL_REFRESH_MS] they're downloaded again anyway, for what was deleted.
+     */
+    private suspend fun detailsCurrent(cell: RegionCell, kind: MapKind, file: File, now: Long): Boolean {
+        val downloaded = file.lastModified()
+        if (now - downloaded < TRAILS_FRESH_MS) return true
+        if (now - downloaded >= FULL_REFRESH_MS) return false
+        // The servers didn't answer a moment ago: downloading, as before, rather than waiting on each.
+        if (countsFailed) return false
+        val checked = checkedFile(cell, kind)
+        val since = maxOf(downloaded, checked.lastModified()) - CHANGES_SLACK_MS
+        val changes = runCatching { trailSource.changes(cell.bbox, kind, since) }.getOrNull()
+        if (changes == null) countsFailed = true
+        if (changes != 0L) return false
+        runCatching { checked.writeText(now.toString()) }
+        return true
+    }
+
+    /** A change count failed in this update: the others aren't asked. */
+    private var countsFailed = false
+
+    /** When [kind]'s details of [cell] were last found unchanged (its time). */
+    private fun checkedFile(cell: RegionCell, kind: MapKind) = File(datesDir, "${cell.id}.${kind.name.lowercase()}.checked")
+
     fun delete(cells: Collection<RegionCell>) {
         for (cell in cells) {
+            for (kind in MapKind.entries) checkedFile(cell, kind).delete()
             queue.remove(cell)
             trailFile(cell).delete()
             for (kind in MapKind.extras) extraFile(cell, kind).delete()
@@ -830,6 +873,12 @@ class RegionRepository @Inject constructor(
 
         /** Trail details younger than this aren't fetched again: Overpass is shared. */
         const val TRAILS_FRESH_MS = 7L * 24 * 60 * 60 * 1000
+
+        /** Details this old are downloaded again whatever changed: deletions aren't counted as changes. */
+        const val FULL_REFRESH_MS = 90L * 24 * 60 * 60 * 1000
+
+        /** Overpass's data can be a few minutes behind OpenStreetMap: ask from a little earlier. */
+        const val CHANGES_SLACK_MS = 60L * 60 * 1000
 
         /** No tile for this long, though online: the map download is started again. */
         const val STALL_MS = 90_000L

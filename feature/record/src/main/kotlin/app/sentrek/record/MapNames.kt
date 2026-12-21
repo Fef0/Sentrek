@@ -3,6 +3,7 @@ package app.sentrek.record
 import android.util.Log
 import app.sentrek.geo.BoundingBox
 import app.sentrek.geo.LatLon
+import app.sentrek.geo.overlay.LabelledLine
 import app.sentrek.geo.overlay.NamedLine
 import app.sentrek.geo.overlay.NamedLines
 import app.sentrek.geo.overlay.VectorTile
@@ -15,6 +16,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.PI
 import kotlin.math.atan
+import kotlin.math.cos
+import kotlin.math.ln
+import kotlin.math.tan
 import kotlin.math.sinh
 
 /**
@@ -79,6 +83,32 @@ class MapNames @Inject constructor(private val tiles: OfflineTiles) {
         // A place near a tile edge is in both tiles; a path is cut at each edge.
         return names.distinctBy { Triple(it.name, (it.position.lat * 200).toLong(), (it.position.lon * 200).toLong()) } to
             NamedLines.merge(paths)
+    }
+
+    /** The named paths and tracks of the map in [box], with their lines (cut at tile edges). */
+    suspend fun pathLines(box: BoundingBox): List<LabelledLine> = withContext(Dispatchers.IO) {
+        val n = 1 shl DETAIL_ZOOM
+        fun tileX(lon: Double) = ((lon + 180) / 360 * n).toInt().coerceIn(0, n - 1)
+        fun tileY(lat: Double): Int {
+            val r = Math.toRadians(lat)
+            return ((1 - ln(tan(r) + 1 / cos(r)) / PI) / 2 * n).toInt().coerceIn(0, n - 1)
+        }
+        val out = ArrayList<LabelledLine>()
+        runCatching {
+            for (x in tileX(box.west)..tileX(box.east)) {
+                for (y in tileY(box.north)..tileY(box.south)) {
+                    val bytes = tiles.tile(DETAIL_ZOOM, x, y) ?: continue
+                    for (line in VectorTile.lines(bytes, PATH_NAMES) { it["class"] in PATH_CLASSES && !it["name"].isNullOrBlank() }) {
+                        val name = NamedLines.clean(line.tags.getValue("name"))
+                        for (part in line.parts) {
+                            val points = (0 until part.size / 2).map { i -> position(DETAIL_ZOOM, x, y, part[2 * i], part[2 * i + 1], line.extent) }
+                            if (points.size >= 2) out += LabelledLine(name, LabelledLine.Kind.Path, points)
+                        }
+                    }
+                }
+            }
+        }.onFailure { Log.w(TAG, "Cannot read the paths' names", it) }
+        out
     }
 
     private fun box(zoom: Int, x: Int, y: Int, line: VectorTile.Line): BoundingBox? {

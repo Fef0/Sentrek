@@ -7,7 +7,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
+import app.sentrek.geo.LatLon
 import app.sentrek.geo.plan.SectionTotals
+import app.sentrek.geo.route.ProfileMath
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.heightIn
@@ -45,7 +47,14 @@ import app.sentrek.ui.sectionFlags
  * spinner: they're about to change.
  */
 @Composable
-fun PlanPanel(stats: PlanStats?, editing: String?, modifier: Modifier = Modifier, routing: Boolean = false) {
+fun PlanPanel(
+    stats: PlanStats?,
+    editing: String?,
+    modifier: Modifier = Modifier,
+    routing: Boolean = false,
+    /** The spot under the finger on the profile, for the map; null when the finger's gone. */
+    onProfilePick: (LatLon?) -> Unit = {},
+) {
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(16.dp),
@@ -92,6 +101,7 @@ fun PlanPanel(stats: PlanStats?, editing: String?, modifier: Modifier = Modifier
                         stats.profile,
                         Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp).then(faded),
                         flags = sectionFlags(stats.sections, stats.profile),
+                        onPick = { d -> onProfilePick(d?.let { ProfileMath.pointAt(listOf(stats.dense), it) }) },
                     )
                     if (routing) CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
                 }

@@ -31,7 +31,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.sentrek.R
+import app.sentrek.geo.LatLon
 import app.sentrek.geo.route.HikingTime
+import app.sentrek.geo.overlay.PathStretch
+import app.sentrek.geo.overlay.PathsAlong
+import app.sentrek.geo.route.ProfileMath
 import app.sentrek.record.ColorSwatch
 import app.sentrek.record.SavedTrack
 import app.sentrek.record.TrackNote
@@ -70,10 +74,20 @@ fun TrackSheet(
     loadWeather: suspend () -> WeatherResult,
     /** Each section's totals, for a route cut into sections in the planner. */
     loadSections: suspend (SavedTrack) -> List<SectionTotals> = { emptyList() },
+    /** The track's line, to find the spot picked on the profile. */
+    loadLine: suspend (SavedTrack) -> List<List<LatLon>> = { emptyList() },
+    /** The spot under the finger on the profile, for the map; null when the finger's gone. */
+    onProfilePick: (LatLon?) -> Unit = {},
+    /** The named paths and routes the track goes along, in order. */
+    loadPaths: suspend (SavedTrack) -> List<PathStretch> = { emptyList() },
+    /** One of them picked: its name, length and line, to show on the map. */
+    onShowStretch: (PathStretch, List<LatLon>) -> Unit = { _, _ -> },
 ) {
     var choosingColor by remember { mutableStateOf(false) }
     val profile by produceState(emptyList<Pair<Double, Double>>(), track.id) { value = loadProfile(track) }
     val sections by produceState(emptyList<SectionTotals>(), track) { value = loadSections(track) }
+    val line by produceState(emptyList<List<LatLon>>(), track.id) { value = loadLine(track) }
+    val paths by produceState(emptyList<PathStretch>(), track) { value = loadPaths(track) }
     val wide = Modifier.fillMaxWidth().heightIn(min = TouchTarget)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
@@ -101,8 +115,14 @@ fun TrackSheet(
                 "${Format.distance(track.distance)} · $time · ↑ ${Format.elevation(track.ascent)} ↓ ${Format.elevation(track.descent)}",
                 style = MaterialTheme.typography.bodyLarge,
             )
-            ElevationProfile(profile, Modifier.fillMaxWidth().height(72.dp), flags = sectionFlags(sections, profile))
+            ElevationProfile(
+                profile,
+                Modifier.fillMaxWidth().height(72.dp),
+                flags = sectionFlags(sections, profile),
+                onPick = { d -> onProfilePick(d?.let { ProfileMath.pointAt(line, it) }) },
+            )
             if (sections.isNotEmpty()) SectionList(sections)
+            if (paths.isNotEmpty()) PathList(paths) { onShowStretch(it, PathsAlong.cut(line, it.from, it.to)) }
             TrackNote(track.note, track.photos, expanded = true, onExpand = null, photoSize = TouchTarget * 1.5f)
             WeatherSection(loadWeather, highest = true)
             if (isFollowed) {
@@ -122,5 +142,36 @@ fun TrackSheet(
             onPick = { onColor(it); choosingColor = false },
             onDismiss = { choosingColor = false },
         )
+    }
+}
+
+/** The named paths and routes along the track, in order; a tap shows one on the map. */
+@Composable
+private fun PathList(paths: List<PathStretch>, onPick: (PathStretch) -> Unit) {
+    Column {
+        Text(stringResource(R.string.track_paths), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        for (path in paths) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = TouchTarget)
+                    .clickable(onClickLabel = stringResource(R.string.track_paths_show)) { onPick(path) }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(path.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
+                    if (path.routes.isNotEmpty()) {
+                        Text(
+                            path.routes.joinToString(" · "),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Text(Format.distance(path.length), style = MaterialTheme.typography.bodyLarge)
+            }
+        }
     }
 }

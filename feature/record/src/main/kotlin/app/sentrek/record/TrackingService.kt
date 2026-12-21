@@ -63,6 +63,7 @@ class TrackingService : Service() {
     @Inject lateinit var battery: BatteryWatch
     @Inject lateinit var wet: WetWatch
     @Inject lateinit var shade: ShadeWatch
+    @Inject lateinit var stopReminder: StopReminder
     @Inject lateinit var exit: AppExit
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -88,6 +89,7 @@ class TrackingService : Service() {
 
     /** Rain and storms on the way: off, no forecast is asked for at all. */
     private var rainAdvice = true
+    private var remindStop = true
     private var shadeAdvice = true
 
     /** The last fix, for the time of sunset where the user is. */
@@ -163,6 +165,7 @@ class TrackingService : Service() {
                     onRestCheck(it)
                     signal.onLocation(it)
                     recording.onLocation(it)
+                    if (remindStop) stopReminder.onLocation(it)
                     following.onLocation(it)
                     checkBreadcrumbs()
                 }
@@ -183,6 +186,7 @@ class TrackingService : Service() {
         scope.launch { settings.turnaround.collect { turnaroundMode = it } }
         scope.launch { settings.powerMode.collect { powerMode = it } }
         scope.launch { settings.rainAdvice.collect { rainAdvice = it; if (!it) wet.stop() } }
+        scope.launch { settings.stopReminder.collect { remindStop = it } }
         scope.launch { settings.shadeAdvice.collect { shadeAdvice = it; if (it) shade.check(following.state.value) else shade.stop() } }
         scope.launch { settings.turnaroundMarginMinutes.collect { turnaroundMargin = it } }
         scope.launch { settings.turnaroundTime.collect { turnaroundTime = it } }

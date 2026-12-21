@@ -64,6 +64,10 @@ fun TrailCard(
     /** The note and photos open, or in one line; remembered. */
     noteExpanded: Boolean = false,
     onExpandNote: (Boolean) -> Unit = {},
+    /** Metres along the route under the finger on the profile; null when the finger's gone. */
+    onProfilePick: (Double?) -> Unit = {},
+    /** Where the route's sections end, metres along in the walking direction, numbered as on the map. */
+    sectionFlags: List<Double> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     if (recording == null && following == null) return
@@ -122,6 +126,8 @@ fun TrailCard(
                         hereLabel = stringResource(R.string.follow_you_are_here),
                         color = if (off) colors.onError else colors.primary,
                         modifier = Modifier.fillMaxWidth().height(88.dp),
+                        flags = sectionFlags,
+                        onPick = onProfilePick,
                     )
                 }
             }

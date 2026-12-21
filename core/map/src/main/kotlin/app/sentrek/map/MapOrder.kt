@@ -15,7 +15,7 @@ import org.maplibre.android.style.layers.SymbolLayer
  * 3. the base map's names and icons;
  * 4. points: the map's huts and springs, track waypoints and ends, the plan's points;
  * 5. saved places and the searched spot;
- * 6. the last place with signal;
+ * 6. the last place with signal, and the spot picked on an elevation profile;
  * 7. the position marker, above everything.
  *
  * Each level ends at an empty, hidden layer; a layer is put just under the end of its level.

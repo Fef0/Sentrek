@@ -25,4 +25,18 @@ class ProfileMathTest {
         assertEquals(0.0, ProfileMath.slopeDegrees(profile, 0.0), 1e-9)
         assertEquals(0.0, ProfileMath.slopeDegrees(listOf(0.0 to 10.0, 0.5 to 20.0), 0.2), 1e-9)
     }
+
+    @Test
+    fun `finds the spot along a line, skipping the gaps between segments`() {
+        val a = app.sentrek.geo.LatLon(46.0, 11.0)
+        val b = app.sentrek.geo.Geo.destination(a, 90.0, 1000.0)
+        val c = app.sentrek.geo.Geo.destination(b, 0.0, 5000.0)
+        val d = app.sentrek.geo.Geo.destination(c, 0.0, 1000.0)
+        val half = ProfileMath.pointAt(listOf(listOf(a, b), listOf(c, d)), 500.0)!!
+        assertEquals(500.0, app.sentrek.geo.Geo.distance(a, half), 1.0)
+        val second = ProfileMath.pointAt(listOf(listOf(a, b), listOf(c, d)), 1500.0)!!
+        assertEquals(500.0, app.sentrek.geo.Geo.distance(c, second), 1.0)
+        assertEquals(d, ProfileMath.pointAt(listOf(listOf(a, b), listOf(c, d)), 9000.0))
+        assertEquals(null, ProfileMath.pointAt(emptyList(), 10.0))
+    }
 }

@@ -553,20 +553,34 @@ class HomeViewModel @Inject constructor(
      * once it's set against the terrain, otherwise the map's terrain under the position,
      * otherwise the GPS. Null without a fix.
      *
-     * Once per GPS fix, so it's paced as the GPS is (slower in the battery modes): the
-     * barometer gives one reading and goes off again, and only in normal power mode.
+     * Paced by the GPS fixes (slower in the battery modes), and the barometer more sparingly
+     * still: one reading at most every [BARO_EVERY_MS], or [BARO_STILL_MS] standing still,
+     * then the sensor goes off again; only in normal power mode. In between, the last one.
      */
     fun altitude(): Flow<Altitude?> {
         var terrainAt: LatLon? = null
         var terrain: Double? = null
+        var baroAt: LatLon? = null
+        var baroTime = 0L
+        var baroHeight: Double? = null
         return combine(_lastFix, settings.powerMode) { fix, mode -> fix to mode }
             .map { (fix, mode) ->
                 if (fix == null) return@map null
-                if (mode == PowerMode.Normal) {
-                    barometer.readOnce()?.let { hPa ->
-                        setBarometer(hPa)
-                        barometerOffset?.let { return@map Altitude(Barometric.altitude(hPa) + it, Altitude.Source.Barometer) }
+                if (mode == PowerMode.Normal && barometer.available) {
+                    val here = LatLon(fix.latitude, fix.longitude)
+                    val since = fix.time - baroTime
+                    val moved = baroAt?.let { Geo.distance(it, here) > BARO_MOVED_M } ?: true
+                    if (baroHeight == null || since >= BARO_STILL_MS || (moved && since >= BARO_EVERY_MS)) {
+                        barometer.readOnce()?.let { hPa ->
+                            setBarometer(hPa)
+                            barometerOffset?.let { offset ->
+                                baroHeight = Barometric.altitude(hPa) + offset
+                                baroAt = here
+                                baroTime = fix.time
+                            }
+                        }
                     }
+                    baroHeight?.let { return@map Altitude(it, Altitude.Source.Barometer) }
                 }
                 val here = LatLon(fix.latitude, fix.longitude)
                 if (terrainAt == null || Geo.distance(terrainAt!!, here) > TERRAIN_REFRESH_M) {
@@ -607,6 +621,13 @@ class HomeViewModel @Inject constructor(
 
     private companion object {
         const val GPS_CHECK_MS = 2_000L
+
+        /** Walking, the barometer is read at most this often: a few metres of climb at most in between. */
+        const val BARO_EVERY_MS = 30_000L
+
+        /** Standing still (moved less than [BARO_MOVED_M]), less often: only the weather changes it. */
+        const val BARO_STILL_MS = 120_000L
+        const val BARO_MOVED_M = 10.0
 
         /** How far the user moves before the terrain height is looked up again. */
         const val TERRAIN_REFRESH_M = 15.0

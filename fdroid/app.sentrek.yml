@@ -230,6 +230,33 @@ Builds:
     output: build/outputs/apk/fdroid/release/app-fdroid-x86_64-release-unsigned.apk
     binary: https://github.com/Fef0/Sentrek/releases/download/v%v/Sentrek-%v-fdroid-x86_64.apk
 
+  - versionName: 0.33.0
+    versionCode: 431
+    commit: c467906283bfeb8e31f8425a26be563584cf88b9
+    subdir: app
+    gradle:
+      - fdroid
+    output: build/outputs/apk/fdroid/release/app-fdroid-armeabi-v7a-release-unsigned.apk
+    binary: https://github.com/Fef0/Sentrek/releases/download/v%v/Sentrek-%v-fdroid-armv7.apk
+
+  - versionName: 0.33.0
+    versionCode: 432
+    commit: c467906283bfeb8e31f8425a26be563584cf88b9
+    subdir: app
+    gradle:
+      - fdroid
+    output: build/outputs/apk/fdroid/release/app-fdroid-arm64-v8a-release-unsigned.apk
+    binary: https://github.com/Fef0/Sentrek/releases/download/v%v/Sentrek-%v-fdroid-arm64.apk
+
+  - versionName: 0.33.0
+    versionCode: 434
+    commit: c467906283bfeb8e31f8425a26be563584cf88b9
+    subdir: app
+    gradle:
+      - fdroid
+    output: build/outputs/apk/fdroid/release/app-fdroid-x86_64-release-unsigned.apk
+    binary: https://github.com/Fef0/Sentrek/releases/download/v%v/Sentrek-%v-fdroid-x86_64.apk
+
 AllowedAPKSigningKeys: 74e093678be51816e75b0870b663eaab89f6cd71e00b32c32719f2c796ec65d5
 
 AutoUpdateMode: Version
@@ -238,5 +265,5 @@ VercodeOperation:
   - 10*%c+1
   - 10*%c+2
   - 10*%c+4
-CurrentVersion: 0.32.3
-CurrentVersionCode: 414
+CurrentVersion: 0.33.0
+CurrentVersionCode: 434

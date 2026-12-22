@@ -1,0 +1,7 @@
+• Mentre segui un percorso, la mappa si vede sulla schermata di blocco
+• La tua altitudine accanto alla scala (Impostazioni › Mappa)
+• Scorri sul profilo altimetrico per vedere quel punto sulla mappa
+• La scheda di un percorso elenca i sentieri che segue
+• Un promemoria per fermare la registrazione quando torni alla partenza
+• SOS: i rifugi e i bivacchi più vicini a piedi
+• Gli aggiornamenti delle mappe saltano i sentieri non cambiati

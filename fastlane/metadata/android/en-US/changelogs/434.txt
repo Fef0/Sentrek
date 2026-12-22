@@ -1,0 +1,7 @@
+• While following a route, the map shows over the lock screen
+• Your altitude next to the scale bar (Settings › Map)
+• Slide along an elevation profile to see that spot on the map
+• A route's sheet lists the paths it goes along
+• A reminder to stop recording when you're back at the start
+• SOS: the nearest huts and shelters on foot
+• Map updates skip trails that didn't change

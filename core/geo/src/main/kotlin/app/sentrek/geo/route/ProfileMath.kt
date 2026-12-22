@@ -1,5 +1,7 @@
 package app.sentrek.geo.route
 
+import app.sentrek.geo.Geo
+import app.sentrek.geo.LatLon
 import kotlin.math.atan
 
 /** Reading an elevation profile (metres along to metres high, by increasing distance). */
@@ -27,5 +29,27 @@ object ProfileMath {
         if (to - from < 1.0) return 0.0
         val rise = heightAt(profile, to) - heightAt(profile, from)
         return Math.toDegrees(atan(rise / (to - from)))
+    }
+
+    /**
+     * The spot [d] metres along [segments], measured as profiles are: no distance across the
+     * gaps between segments. Between points, it's interpolated; past the end, the last point.
+     * Null without points.
+     */
+    fun pointAt(segments: List<List<LatLon>>, d: Double): LatLon? {
+        var along = 0.0
+        for (segment in segments) {
+            for (i in 1 until segment.size) {
+                val a = segment[i - 1]
+                val b = segment[i]
+                val step = Geo.distance(a, b)
+                if (along + step >= d) {
+                    val f = if (step > 0) ((d - along) / step).coerceIn(0.0, 1.0) else 0.0
+                    return LatLon(a.lat + (b.lat - a.lat) * f, a.lon + (b.lon - a.lon) * f)
+                }
+                along += step
+            }
+        }
+        return segments.lastOrNull { it.isNotEmpty() }?.last()
     }
 }

@@ -17,7 +17,10 @@ import androidx.lifecycle.viewModelScope
 import app.sentrek.data.GpsTiming
 import app.sentrek.data.PowerMode
 import app.sentrek.data.SettingsRepository
+import app.sentrek.geo.Geo
 import app.sentrek.geo.LatLon
+import app.sentrek.geo.overlay.PathStretch
+import app.sentrek.record.TrackPaths
 import app.sentrek.geo.RegionCell
 import app.sentrek.geo.overlay.MapKind
 import app.sentrek.geo.dem.TerrainTiles
@@ -87,6 +90,7 @@ class HomeViewModel @Inject constructor(
     private val location: LocationRepository,
     private val recorder: RecordingRepository,
     private val follower: FollowRepository,
+    private val paths: TrackPaths,
     private val placeRepository: PlaceRepository,
     private val elevation: ElevationRepository,
     private val barometer: BarometerRepository,
@@ -380,6 +384,9 @@ class HomeViewModel @Inject constructor(
     val showHudCompass: StateFlow<Boolean> =
         settings.showHudCompass.stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
+    val showAltimeter: StateFlow<Boolean> =
+        settings.showAltimeter.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     val rotationLocked: StateFlow<Boolean> =
         settings.rotationLocked.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
@@ -437,6 +444,32 @@ class HomeViewModel @Inject constructor(
     }
 
     suspend fun trackProfile(track: SavedTrack) = tracks.profile(track)
+
+    suspend fun trackLine(track: SavedTrack) = tracks.line(track)
+
+    suspend fun trackPaths(track: SavedTrack) = paths.of(track)
+
+    /** A stretch of a track picked from its list of paths, shown on the map; null: none. */
+    data class ShownStretch(val stretch: PathStretch, val points: List<LatLon>)
+
+    val shownStretch = MutableStateFlow<ShownStretch?>(null)
+
+    /** Set from the stop reminder's notification: the map asks whether to stop recording. */
+    val stopAsked = MutableStateFlow(false)
+
+    private val _profileCursor = MutableStateFlow<LatLon?>(null)
+
+    /** The spot under the finger on an elevation profile, marked on the map; null: none. */
+    val profileCursor: StateFlow<LatLon?> = _profileCursor.asStateFlow()
+
+    fun pickOnProfile(at: LatLon?) {
+        _profileCursor.value = at
+    }
+
+    /** [along] metres on the followed route, for the profile on the follow card. */
+    fun pickOnFollowed(along: Double?) {
+        _profileCursor.value = along?.let(follower::pointAt)
+    }
 
     suspend fun trackSections(track: SavedTrack) = tracks.sections(track)
 
@@ -502,15 +535,63 @@ class HomeViewModel @Inject constructor(
         if (mode == PowerMode.Normal) pressureReadings() else flowOf(null)
     }
 
-    private fun pressureReadings(): Flow<Barometer> = barometer.pressures().onEach { hPa ->
-        if (barometerOffset == null) {
-            val fix = _lastFix.value ?: return@onEach
-            val ground = elevation.withElevation(listOf(LatLon(fix.latitude, fix.longitude))).firstOrNull()?.ele
-                ?: LocationRepository.altitude(fix)
-                ?: return@onEach
-            barometerOffset = Barometric.offset(hPa, ground)
-        }
-    }.map { hPa -> Barometer(hPa, barometerOffset?.let { Barometric.altitude(hPa) + it }) }
+    private fun pressureReadings(): Flow<Barometer> = barometer.pressures().onEach(::setBarometer)
+        .map { hPa -> Barometer(hPa, barometerOffset?.let { Barometric.altitude(hPa) + it }) }
+
+    /** Sets the barometer against the terrain (or the GPS) once, at the first reading with a fix. */
+    private suspend fun setBarometer(hPa: Double) {
+        if (barometerOffset != null) return
+        val fix = _lastFix.value ?: return
+        val ground = elevation.withElevation(listOf(LatLon(fix.latitude, fix.longitude))).firstOrNull()?.ele
+            ?: LocationRepository.altitude(fix)
+            ?: return
+        barometerOffset = Barometric.offset(hPa, ground)
+    }
+
+    /**
+     * The height where the user is, for the altimeter, while collected: from the barometer
+     * once it's set against the terrain, otherwise the map's terrain under the position,
+     * otherwise the GPS. Null without a fix.
+     *
+     * Paced by the GPS fixes (slower in the battery modes), and the barometer more sparingly
+     * still: one reading at most every [BARO_EVERY_MS], or [BARO_STILL_MS] standing still,
+     * then the sensor goes off again; only in normal power mode. In between, the last one.
+     */
+    fun altitude(): Flow<Altitude?> {
+        var terrainAt: LatLon? = null
+        var terrain: Double? = null
+        var baroAt: LatLon? = null
+        var baroTime = 0L
+        var baroHeight: Double? = null
+        return combine(_lastFix, settings.powerMode) { fix, mode -> fix to mode }
+            .map { (fix, mode) ->
+                if (fix == null) return@map null
+                if (mode == PowerMode.Normal && barometer.available) {
+                    val here = LatLon(fix.latitude, fix.longitude)
+                    val since = fix.time - baroTime
+                    val moved = baroAt?.let { Geo.distance(it, here) > BARO_MOVED_M } ?: true
+                    if (baroHeight == null || since >= BARO_STILL_MS || (moved && since >= BARO_EVERY_MS)) {
+                        barometer.readOnce()?.let { hPa ->
+                            setBarometer(hPa)
+                            barometerOffset?.let { offset ->
+                                baroHeight = Barometric.altitude(hPa) + offset
+                                baroAt = here
+                                baroTime = fix.time
+                            }
+                        }
+                    }
+                    baroHeight?.let { return@map Altitude(it, Altitude.Source.Barometer) }
+                }
+                val here = LatLon(fix.latitude, fix.longitude)
+                if (terrainAt == null || Geo.distance(terrainAt!!, here) > TERRAIN_REFRESH_M) {
+                    terrainAt = here
+                    terrain = elevation.withElevation(listOf(here)).firstOrNull()?.ele
+                }
+                terrain?.let { return@map Altitude(it, Altitude.Source.Map) }
+                LocationRepository.altitude(fix)?.let { Altitude(it, Altitude.Source.Gps) }
+            }
+            .distinctUntilChanged()
+    }
 
     fun startRecording() = recorder.start()
 
@@ -540,5 +621,15 @@ class HomeViewModel @Inject constructor(
 
     private companion object {
         const val GPS_CHECK_MS = 2_000L
+
+        /** Walking, the barometer is read at most this often: a few metres of climb at most in between. */
+        const val BARO_EVERY_MS = 30_000L
+
+        /** Standing still (moved less than [BARO_MOVED_M]), less often: only the weather changes it. */
+        const val BARO_STILL_MS = 120_000L
+        const val BARO_MOVED_M = 10.0
+
+        /** How far the user moves before the terrain height is looked up again. */
+        const val TERRAIN_REFRESH_M = 15.0
     }
 }

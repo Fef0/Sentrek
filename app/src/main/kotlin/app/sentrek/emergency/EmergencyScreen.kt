@@ -1,5 +1,10 @@
 package app.sentrek.emergency
 
+import androidx.compose.ui.res.painterResource
+import app.sentrek.geo.route.RoutePlace
+import app.sentrek.record.routePlaceLabel
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.clickable
 import app.sentrek.geo.Geo
 import kotlinx.coroutines.flow.map
 import app.sentrek.record.SignalWatch
@@ -90,7 +95,32 @@ class EmergencyViewModel @Inject constructor(
     private val location: LocationRepository,
     settings: SettingsRepository,
     signal: SignalWatch,
+    private val nearHuts: NearHuts,
 ) : ViewModel() {
+    /** The huts nearest on foot: null until asked, empty list when there are none. */
+    sealed interface Huts {
+        data object Finding : Huts
+        data class Found(val huts: List<NearHut>) : Huts
+    }
+
+    private val _huts = MutableStateFlow<Huts?>(null)
+    val huts: StateFlow<Huts?> = _huts
+
+    fun closeHuts() {
+        finding?.cancel()
+        _huts.value = null
+    }
+
+    private var finding: kotlinx.coroutines.Job? = null
+
+    fun findHuts(here: LatLon) {
+        if (_huts.value == Huts.Finding) return
+        _huts.value = Huts.Finding
+        finding = viewModelScope.launch {
+            _huts.value = Huts.Found(runCatching { nearHuts.around(here) }.getOrDefault(emptyList()))
+        }
+    }
+
     private val permissionChecks = MutableStateFlow(0)
 
     /** Every second while the screen is open, whatever the power mode: this is when it matters. */
@@ -194,6 +224,26 @@ fun EmergencyScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = EmergencyColors.container, contentColor = EmergencyColors.content),
                 modifier = Modifier.fillMaxWidth().heightIn(min = TouchTarget * 1.4f),
             ) { Text(stringResource(R.string.emergency_call, number), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+
+            // Shelter on foot: a list of its own, the nearest first.
+            fix?.let { f ->
+                Button(
+                    onClick = { viewModel.findHuts(LatLon(f.latitude, f.longitude)) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = TouchTarget * 1.2f),
+                ) {
+                    Icon(painterResource(app.sentrek.core.map.R.drawable.poi_alpine_hut), contentDescription = null, modifier = Modifier.size(28.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(stringResource(R.string.emergency_huts), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+            }
+            val huts by viewModel.huts.collectAsStateWithLifecycle()
+            huts?.let { shown ->
+                HutsSheet(
+                    huts = shown,
+                    onGoTo = { name, position -> viewModel.closeHuts(); onGoTo(name, position) },
+                    onDismiss = viewModel::closeHuts,
+                )
+            }
 
             // No signal: the call above may not get out. Where it last did.
             lastSignal?.let { spot ->
@@ -392,3 +442,72 @@ private fun CopyButton(text: String, modifier: Modifier) {
 
 /** How long the copy button says "Copied". */
 private const val COPIED_MS = 2_500L
+
+/**
+ * The huts and shelters nearest on foot, in a sheet of its own: "finding" for the few seconds
+ * it takes, then each with the walk there along the paths, its climb and time. A tap shows
+ * the way on the map, ready to follow.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun HutsSheet(
+    huts: EmergencyViewModel.Huts,
+    onGoTo: (name: String, position: LatLon) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(stringResource(R.string.emergency_huts_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            when (huts) {
+                EmergencyViewModel.Huts.Finding -> Row(
+                    Modifier.padding(vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
+                    Text(stringResource(R.string.emergency_huts_finding), style = MaterialTheme.typography.bodyLarge)
+                }
+                is EmergencyViewModel.Huts.Found -> {
+                    if (huts.huts.isEmpty()) {
+                        Text(stringResource(R.string.emergency_huts_none), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 16.dp))
+                    }
+                    for (hut in huts.huts) {
+                        val name = hut.name ?: stringResource(routePlaceLabel(RoutePlace.Kind.Osm(hut.kind)))
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = TouchTarget)
+                                .clickable(onClickLabel = stringResource(R.string.feature_go_to)) { onGoTo(name, hut.position) }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            // As on the map.
+                            app.sentrek.home.PlaceBadge(RoutePlace.Kind.Osm(hut.kind), 40.dp)
+                            Column(Modifier.weight(1f)) {
+                                Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                val walk = hut.walk
+                                Text(
+                                    if (walk != null) {
+                                        stringResource(R.string.emergency_huts_walk, Format.distance(walk), Format.elevation(hut.ascent), Format.estimate(hut.millis))
+                                    } else {
+                                        stringResource(R.string.emergency_huts_no_way, Format.distance(hut.straight))
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Icon(SentrekIcons.ChevronRight, contentDescription = null)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

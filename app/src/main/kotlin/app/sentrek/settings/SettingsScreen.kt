@@ -217,6 +217,13 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settings.setRainAdvice(on) }
     }
 
+    val stopReminder: StateFlow<Boolean> =
+        settings.stopReminder.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    fun setStopReminder(on: Boolean) {
+        viewModelScope.launch { settings.setStopReminder(on) }
+    }
+
     val shadeAdvice: StateFlow<Boolean> =
         settings.shadeAdvice.stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
@@ -353,6 +360,13 @@ class SettingsViewModel @Inject constructor(
 
     fun setShowHudCompass(show: Boolean) {
         viewModelScope.launch { settings.setShowHudCompass(show) }
+    }
+
+    val showAltimeter: StateFlow<Boolean> =
+        settings.showAltimeter.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun setShowAltimeter(show: Boolean) {
+        viewModelScope.launch { settings.setShowAltimeter(show) }
     }
 
 
@@ -567,6 +581,7 @@ private fun MapSettings(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val showTrailDifficulty by viewModel.showTrailDifficulty.collectAsStateWithLifecycle()
     val showScaleBar by viewModel.showScaleBar.collectAsStateWithLifecycle()
     val showHudCompass by viewModel.showHudCompass.collectAsStateWithLifecycle()
+    val showAltimeter by viewModel.showAltimeter.collectAsStateWithLifecycle()
     val rotationLocked by viewModel.rotationLocked.collectAsStateWithLifecycle()
     // What the power modes override is greyed out: it waits until they're off.
     val saving = rememberSaving(viewModel)
@@ -623,6 +638,12 @@ private fun MapSettings(viewModel: SettingsViewModel, onBack: () -> Unit) {
             hint = stringResource(R.string.settings_hud_compass_hint),
             checked = showHudCompass,
             onChange = viewModel::setShowHudCompass,
+        )
+        ToggleRow(
+            title = stringResource(R.string.settings_altimeter),
+            hint = stringResource(R.string.settings_altimeter_hint),
+            checked = showAltimeter,
+            onChange = viewModel::setShowAltimeter,
         )
         ToggleRow(
             title = stringResource(R.string.settings_lock_north),
@@ -1072,6 +1093,13 @@ private fun AlertsSettings(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 hint = stringResource(R.string.settings_shade_advice_hint),
                 checked = shadeAdvice,
                 onChange = viewModel::setShadeAdvice,
+            )
+            val stopReminder by viewModel.stopReminder.collectAsStateWithLifecycle()
+            ToggleRow(
+                title = stringResource(R.string.settings_stop_reminder),
+                hint = stringResource(R.string.settings_stop_reminder_hint),
+                checked = stopReminder,
+                onChange = viewModel::setStopReminder,
             )
             TurnaroundRows(viewModel)
             Spacer(Modifier.height(16.dp))

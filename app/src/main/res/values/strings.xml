@@ -318,6 +318,8 @@
     <string name="lock_lock">Lock the screen</string>
     <string name="lock_unlock">Unlock the screen</string>
     <string name="lock_hint">Locked. Hold the lock to unlock.</string>
+    <string name="over_lock_note">Phone locked: only the map</string>
+    <string name="over_lock_unlock">Unlock</string>
     <string name="search_open">Search</string>
     <string name="search_back">Back to the map</string>
     <string name="search_hint">Places, towns, peaks, coordinates…</string>
@@ -678,4 +680,20 @@
     <string name="whats_new_ok">OK</string>
     <string name="settings_hud_compass">Compass strip</string>
     <string name="settings_hud_compass_hint">When your position is on the map: a strip at the top with where the phone points, and the peaks, huts and water that way.</string>
+    <string name="settings_altimeter">Altitude</string>
+    <string name="settings_altimeter_hint">When your position is on the map: your height above sea level, next to the scale bar. From the barometer if the phone has one (not in Battery saver or Stamina mode), otherwise from the map’s terrain, otherwise from the GPS.</string>
+    <string name="altimeter_barometer">barometer</string>
+    <string name="altimeter_map">map</string>
+    <string name="altimeter_gps">GPS</string>
+    <string name="settings_stop_reminder">Remind me to stop</string>
+    <string name="settings_stop_reminder_hint">While recording: a buzz when you’re back where you started after at least 1 km, or after 3 minutes at car speed.</string>
+    <string name="track_paths">Paths</string>
+    <string name="track_paths_show">Show on the map</string>
+    <string name="track_paths_close">Close</string>
+    <string name="emergency_huts">Nearest huts and shelters</string>
+    <string name="emergency_huts_finding">Finding the ways to the huts…</string>
+    <string name="emergency_huts_title">Nearest on foot</string>
+    <string name="emergency_huts_none">No huts or shelters within 6 km in the downloaded areas.</string>
+    <string name="emergency_huts_walk">%1$s on foot · ↑ %2$s · %3$s</string>
+    <string name="emergency_huts_no_way">No way along the paths · %s as the crow flies</string>
 </resources>

@@ -596,6 +596,11 @@ class TrackRepository @Inject constructor(
         return profileOf(segments).also { profiles[track.id] = it }
     }
 
+    /** The track's line, segment by segment, as its profile measures it; empty if unreadable. */
+    suspend fun line(track: SavedTrack): List<List<LatLon>> = withContext(Dispatchers.IO) {
+        runCatching { read(track) }.getOrNull()?.tracks?.flatMap { it.segments }?.map { s -> s.map { it.position } }.orEmpty()
+    }
+
     /** [segments] with terrain heights, or null if the terrain isn't there for all of them. */
     private suspend fun withTerrain(segments: List<List<TrackPoint>>): List<List<TrackPoint>>? {
         val heights = elevation.withElevation(segments.flatten().map { it.position })

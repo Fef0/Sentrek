@@ -164,6 +164,14 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         context.settings.edit { it[RAIN_ADVICE] = on }
     }
 
+    /** While recording: a reminder to stop, back at the start or at car speed (see StopCheck). */
+    val stopReminder: Flow<Boolean> =
+        prefs { it[STOP_REMINDER] ?: true }
+
+    suspend fun setStopReminder(on: Boolean) {
+        context.settings.edit { it[STOP_REMINDER] = on }
+    }
+
     /** While following a route: the long stretches in the sun ahead, from the terrain. */
     val shadeAdvice: Flow<Boolean> =
         prefs { it[SHADE_ADVICE] ?: true }
@@ -500,6 +508,14 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         context.settings.edit { it[SHOW_HUD_COMPASS] = show }
     }
 
+    /** The height where the user is, next to the compass strip. Off unless turned on. */
+    val showAltimeter: Flow<Boolean> =
+        prefs { it[SHOW_ALTIMETER] ?: false }
+
+    suspend fun setShowAltimeter(show: Boolean) {
+        context.settings.edit { it[SHOW_ALTIMETER] = show }
+    }
+
     /** Contour lines on the map, drawn from the terrain data. */
     val showContours: Flow<Boolean> =
         prefs { it[SHOW_CONTOURS] ?: false }
@@ -673,6 +689,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val TURNAROUND = stringPreferencesKey("turnaround")
         val WATER_ADVICE = booleanPreferencesKey("water_advice")
         val RAIN_ADVICE = booleanPreferencesKey("rain_advice")
+        val STOP_REMINDER = booleanPreferencesKey("stop_reminder")
         val SHADE_ADVICE = booleanPreferencesKey("shade_advice")
         val TURNAROUND_MARGIN = intPreferencesKey("turnaround_margin")
         val TURNAROUND_TIME = intPreferencesKey("turnaround_time")
@@ -706,6 +723,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val CONFIRM_EXIT = booleanPreferencesKey("confirm_exit")
         val SHOW_SCALE_BAR = booleanPreferencesKey("show_scale_bar")
         val SHOW_HUD_COMPASS = booleanPreferencesKey("show_hud_compass")
+        val SHOW_ALTIMETER = booleanPreferencesKey("show_altimeter")
         val SHOW_LOCK_BUTTON = booleanPreferencesKey("show_lock_button")
         val SHOW_CONTOURS = booleanPreferencesKey("show_contours")
         val SHOW_SLOPES = booleanPreferencesKey("show_slopes")

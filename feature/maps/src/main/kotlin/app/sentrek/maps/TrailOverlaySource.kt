@@ -1,5 +1,7 @@
 package app.sentrek.maps
 
+import app.sentrek.geo.overlay.LabelledLineSource
+import app.sentrek.geo.overlay.OverpassChanges
 import app.sentrek.geo.overlay.OverlayLineSource
 import app.sentrek.geo.BoundingBox
 import app.sentrek.geo.overlay.MapKind
@@ -31,6 +33,12 @@ interface TrailOverlaySource {
      * it asks again.
      */
     suspend fun fetch(box: BoundingBox, out: File, kind: MapKind = MapKind.Hiking, onBusy: (Boolean) -> Unit = {})
+
+    /**
+     * How many of the things [kind]'s details for [box] are made of were added or edited since
+     * [sinceMs] (see OverpassChanges); null when no server could tell.
+     */
+    suspend fun changes(box: BoundingBox, kind: MapKind, sinceMs: Long): Long?
 }
 
 /**
@@ -77,6 +85,26 @@ class OverpassTrailSource @Inject constructor(private val connectivity: Connecti
         throw lastError ?: IOException("Overpass unavailable")
     }
 
+    /** A count is quick, or the server is too busy: no waiting minutes for it. */
+    private val countClient by lazy { MapEngine.httpClient.newBuilder().callTimeout(COUNT_TIMEOUT_S, TimeUnit.SECONDS).build() }
+
+    override suspend fun changes(box: BoundingBox, kind: MapKind, sinceMs: Long): Long? {
+        if (!connectivity.online.value) return null
+        val query = OverpassChanges.query(kind, box, sinceMs)
+        for (endpoint in ENDPOINTS) {
+            val count = runCatching {
+                runInterruptible(Dispatchers.IO) {
+                    val request = Request.Builder().url(endpoint).post(FormBody.Builder().add("data", query).build()).build()
+                    countClient.newCall(request).execute().use { response ->
+                        if (response.isSuccessful) OverpassChanges.count(response.body!!.string()) else null
+                    }
+                }
+            }.getOrNull()
+            if (count != null) return count
+        }
+        return null
+    }
+
     private fun request(endpoint: String, box: BoundingBox, out: File, kind: MapKind) {
         val request = Request.Builder()
             .url(endpoint)
@@ -120,6 +148,8 @@ class OverpassTrailSource @Inject constructor(private val connectivity: Connecti
         // A server of the user's own takes the place of all three (see ServerRoutes).
         val ENDPOINTS = Server.Trails.defaults
 
+        const val COUNT_TIMEOUT_S = 30L
+
         /** Rounds of all the servers, while online: about 8 minutes of pauses in all. */
         const val ROUNDS = 5
         const val BACKOFF_MS = 30_000L
@@ -141,4 +171,7 @@ internal abstract class TrailSourceModule {
 
     @Binds
     abstract fun bindNamedLineSource(impl: RegionRepository): NamedLineSource
+
+    @Binds
+    abstract fun bindLabelledLineSource(impl: RegionRepository): LabelledLineSource
 }

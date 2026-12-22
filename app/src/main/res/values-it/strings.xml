@@ -314,6 +314,8 @@
     <string name="lock_lock">Blocca lo schermo</string>
     <string name="lock_unlock">Sblocca lo schermo</string>
     <string name="lock_hint">Bloccato. Tieni premuto il lucchetto per sbloccare.</string>
+    <string name="over_lock_note">Telefono bloccato: solo la mappa</string>
+    <string name="over_lock_unlock">Sblocca</string>
     <string name="search_open">Cerca</string>
     <string name="search_back">Torna alla mappa</string>
     <string name="search_hint">Luoghi, paesi, cime, coordinate…</string>
@@ -671,4 +673,20 @@
     <string name="whats_new_ok">OK</string>
     <string name="settings_hud_compass">Bussola in alto</string>
     <string name="settings_hud_compass_hint">Quando la tua posizione è sulla mappa: una striscia in alto con la direzione in cui punta il telefono e le cime, i rifugi e l’acqua da quella parte.</string>
+    <string name="settings_altimeter">Altitudine</string>
+    <string name="settings_altimeter_hint">Quando la tua posizione è sulla mappa: la tua quota, accanto alla barra della scala. Dal barometro se il telefono ce l’ha (non con il risparmio batteria o la modalità estrema), altrimenti dal terreno della mappa, altrimenti dal GPS.</string>
+    <string name="altimeter_barometer">barometro</string>
+    <string name="altimeter_map">mappa</string>
+    <string name="altimeter_gps">GPS</string>
+    <string name="settings_stop_reminder">Promemoria per fermare la registrazione</string>
+    <string name="settings_stop_reminder_hint">Mentre registri: una vibrazione quando torni al punto di partenza dopo almeno 1 km, o dopo 3 minuti alla velocità di un’auto.</string>
+    <string name="track_paths">Sentieri</string>
+    <string name="track_paths_show">Mostra sulla mappa</string>
+    <string name="track_paths_close">Chiudi</string>
+    <string name="emergency_huts">Rifugi e bivacchi più vicini</string>
+    <string name="emergency_huts_finding">Cerco la strada per i rifugi…</string>
+    <string name="emergency_huts_title">Più vicini a piedi</string>
+    <string name="emergency_huts_none">Nessun rifugio o bivacco entro 6 km nelle zone scaricate.</string>
+    <string name="emergency_huts_walk">%1$s a piedi · ↑ %2$s · %3$s</string>
+    <string name="emergency_huts_no_way">Nessuna strada lungo i sentieri · %s in linea d’aria</string>
 </resources>

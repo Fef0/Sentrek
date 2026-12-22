@@ -67,6 +67,7 @@ import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -97,6 +98,8 @@ import app.sentrek.geo.BoundingBox
 import app.sentrek.geo.Geo
 import app.sentrek.geo.CoordinateGrid
 import app.sentrek.geo.LatLon
+import app.sentrek.geo.plan.SectionTotals
+import app.sentrek.ui.sectionFlags
 import app.sentrek.geo.RegionCell
 import app.sentrek.geo.RegionGrid
 import app.sentrek.geo.place.Place
@@ -114,6 +117,8 @@ import app.sentrek.map.MapHeights
 import app.sentrek.map.MapOverlays
 import app.sentrek.map.MapStyle
 import app.sentrek.map.GoToLayer
+import app.sentrek.map.ProfileCursorLayer
+import app.sentrek.map.StretchLayer
 import app.sentrek.map.WayThereLayer
 import app.sentrek.record.TrackRepository
 import kotlinx.coroutines.flow.filterNotNull
@@ -254,6 +259,12 @@ fun MapScreen(
     zoomKeys: Flow<Int>,
     /** False while another screen covers the map (it stays loaded underneath). */
     visible: Boolean = true,
+    /**
+     * Shown over the phone's lock screen (only while following): the map to look at, nothing
+     * else. [onUnlock] asks to unlock the phone; null where Android can't ask.
+     */
+    overLockScreen: Boolean = false,
+    onUnlock: (() -> Unit)? = null,
     viewModel: HomeViewModel = hiltViewModel(),
     planner: PlannerViewModel = hiltViewModel(),
 ) {
@@ -264,6 +275,9 @@ fun MapScreen(
     val followedRoute by viewModel.following.collectAsStateWithLifecycle()
     val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
     val followedTrack = followedRoute?.let { f -> allTracks.firstOrNull { it.id == f.trackId } }
+    val followedSections by produceState(emptyList<SectionTotals>(), followedTrack) {
+        value = followedTrack?.let { viewModel.trackSections(it) }.orEmpty()
+    }
     val trailCardExpanded by viewModel.trailCardExpanded.collectAsStateWithLifecycle()
     val followPlacesExpanded by viewModel.followPlacesExpanded.collectAsStateWithLifecycle()
     val followNoteExpanded by viewModel.followNoteExpanded.collectAsStateWithLifecycle()
@@ -402,6 +416,13 @@ fun MapScreen(
     var heading by remember { mutableStateOf<Float?>(null) }
     // The compass strip, whenever the user's position is on the map (not while planning).
     val hudOn by remember { derivedStateOf { showHudCompass && hasLocation && lastFix.value != null && !plan.active } }
+    val showAltimeter by viewModel.showAltimeter.collectAsStateWithLifecycle()
+    val shownStretch by viewModel.shownStretch.collectAsStateWithLifecycle()
+    // How wide the buttons at the top right are: the panels at the top stop short of them.
+    var rightColumnWidth by remember { mutableStateOf(0.dp) }
+    val localDensity = LocalDensity.current
+    // The altimeter, next to the strip, in the same cases (when turned on).
+    val altimeterOn by remember { derivedStateOf { showAltimeter && hasLocation && lastFix.value != null && !plan.active } }
     val showLockButton by viewModel.showLockButton.collectAsStateWithLifecycle()
     val sosEnabled by viewModel.sosEnabled.collectAsStateWithLifecycle()
     var libraryOpen by rememberSaveable { mutableStateOf(false) }
@@ -424,14 +445,20 @@ fun MapScreen(
         showSosHint = false
     }
     // Back would leave the map (or the app) under a wet thumb just the same.
-    BackHandler(enabled = locked) { lockHint++ }
-    LaunchedEffect(autoHide, touches, locked) {
-        controlsHidden = locked
-        if (locked || !autoHide) return@LaunchedEffect
+    BackHandler(enabled = locked || overLockScreen) { if (!overLockScreen) lockHint++ }
+    LaunchedEffect(autoHide, touches, locked, overLockScreen) {
+        controlsHidden = locked || overLockScreen
+        if (locked || overLockScreen || !autoHide) return@LaunchedEffect
         delay(HIDE_CONTROLS_MS)
         controlsHidden = true
     }
     var askStop by remember { mutableStateOf(false) }
+    val stopAsked by viewModel.stopAsked.collectAsStateWithLifecycle()
+    LaunchedEffect(stopAsked) {
+        if (!stopAsked) return@LaunchedEffect
+        viewModel.stopAsked.value = false
+        if (viewModel.recording.value != null) askStop = true
+    }
     var askDiscard by remember { mutableStateOf(false) }
     var askName by remember { mutableStateOf(false) }
     var afterPermission by remember { mutableStateOf<AfterPermission?>(null) }
@@ -624,17 +651,21 @@ fun MapScreen(
                     .safeTopPadding()
                     .padding(horizontal = 12.dp, vertical = 8.dp)
                     // Clear of the compass and the map button, with a gap: touching, they
-                    // read as one thing and a tap meant for one lands on the other.
-                    .padding(end = TouchTarget + 8.dp),
+                    // read as one thing and a tap meant for one lands on the other. Measured,
+                    // as the buttons' size changes with the touch settings.
+                    .padding(end = maxOf(rightColumnWidth - 16.dp, TouchTarget + 8.dp)),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val planRouting by planner.routingLegs.collectAsStateWithLifecycle()
                 if (hudOn) HudCompass(heading, lastFix, goTo, Modifier.fillMaxWidth())
+                shownStretch?.let { shown ->
+                    StretchNote(shown.stretch, onClose = { viewModel.shownStretch.value = null })
+                }
                 val choices = plan.choices
                 if (plan.active && choices != null) {
                     WayChoicePanel(choices, planner::showWay, planner::chooseWay, planner::dismissChoices, Modifier.fillMaxWidth())
                 } else if (plan.active) {
-                    PlanPanel(planStats, plan.editing?.name, Modifier.fillMaxWidth(), routing = planRouting)
+                    PlanPanel(planStats, plan.editing?.name, Modifier.fillMaxWidth(), routing = planRouting, onProfilePick = viewModel::pickOnProfile)
                 }
                 // Where the sun sets for the user: their position, or the map's before a fix.
                 val sunPosition = sunHere ?: map?.cameraPosition?.target?.let { LatLon(it.latitude, it.longitude) }
@@ -695,11 +726,26 @@ fun MapScreen(
                         routePhotos = followedTrack?.photos.orEmpty(),
                         noteExpanded = followNoteExpanded,
                         onExpandNote = viewModel::setFollowNoteExpanded,
+                        onProfilePick = viewModel::pickOnFollowed,
+                        sectionFlags = followedRoute?.let { f ->
+                            val length = f.profile.lastOrNull()?.first ?: 0.0
+                            // Walked the other way: the same spots, measured from the other end; numbers as on the map.
+                            sectionFlags(followedSections, f.profile).map { if (f.reversed) length - it else it }
+                        }.orEmpty(),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 // Top left, under any panel. It stays when the other controls fade out.
-                if (showScaleBar) ScaleBar(metersPerPx, night = LocalNightMap.current)
+                // The height here, small, beside the scale bar: shown with the other controls hidden too.
+                if (showScaleBar || altimeterOn) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        if (showScaleBar) ScaleBar(metersPerPx, night = LocalNightMap.current)
+                        if (altimeterOn) {
+                            val altitude by remember { viewModel.altitude() }.collectAsStateWithLifecycle(initialValue = null)
+                            altitude?.let { Altimeter(it, night = LocalNightMap.current) }
+                        }
+                    }
+                }
                 if (slopeTerrain != null && zoom >= MapSlopes.MIN_ZOOM) SlopeLegend()
                 // Maps downloading, wherever they were asked for: how far, a tap from Maps.
                 // Then, for a moment, how it went.
@@ -760,6 +806,7 @@ fun MapScreen(
             Column(
                 Modifier
                     .align(Alignment.TopEnd)
+                    .onSizeChanged { rightColumnWidth = with(localDensity) { it.width.toDp() } }
                     .safeTopPadding()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -800,6 +847,7 @@ fun MapScreen(
                         badge = SentrekIcons.Map,
                     )
                 }
+
                     // Never forgotten, but small: they change how the whole app behaves. A tap to Settings.
                 PowerBadge(powerMode, onOpenSettings)
             }
@@ -1036,13 +1084,23 @@ fun MapScreen(
             ) } }
         }
 
-        if (locked) TouchShield(onTouch = { lockHint++ })
+        if (locked && !overLockScreen) TouchShield(onTouch = { lockHint++ })
+        if (overLockScreen) {
+            TouchShield(onTouch = {})
+            OverLockScreenNote(
+                onUnlock = onUnlock,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                    .padding(horizontal = 12.dp, vertical = 24.dp),
+            )
+        }
         // Bottom left, where the thumb rests, opposite the map buttons. Shown while locked
         // whatever the setting says: there must always be a way out.
         // SOS above it, red on every map; also while locked, then with a long press.
         val lockShown = locked || (showLockButton && controlsAlpha > 0f)
         val sosShown = sosEnabled && (locked || controlsAlpha > 0f)
-        if (!plan.active && (lockShown || sosShown)) Column(
+        if (!plan.active && !overLockScreen && (lockShown || sosShown)) Column(
             Modifier
                 .align(Alignment.BottomStart)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
@@ -1367,6 +1425,20 @@ fun MapScreen(
         val s = style ?: return@LaunchedEffect
         WayThereLayer.sync(s, (wayThere as? WayThere.Found)?.stats?.dense.orEmpty())
     }
+    LaunchedEffect(style, shownStretch) {
+        val s = style ?: return@LaunchedEffect
+        StretchLayer.sync(s, shownStretch?.points.orEmpty())
+    }
+    LaunchedEffect(map, shownStretch) {
+        val m = map ?: return@LaunchedEffect
+        val box = shownStretch?.points?.let(TrackRepository::bounds) ?: return@LaunchedEffect
+        m.animateCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.from(box.north, box.east, box.south, box.west), WAY_PADDING_PX))
+    }
+    val profileCursor by viewModel.profileCursor.collectAsStateWithLifecycle()
+    LaunchedEffect(style, profileCursor) {
+        val s = style ?: return@LaunchedEffect
+        ProfileCursorLayer.sync(s, profileCursor)
+    }
 
     if (askPlanName) {
         val edited = remember { planner.editedTrack() }
@@ -1534,6 +1606,13 @@ private fun PressedSheet(
             loadProfile = viewModel::trackProfile,
             loadWeather = { viewModel.trackWeather(track) },
             loadSections = viewModel::trackSections,
+            loadLine = viewModel::trackLine,
+            onProfilePick = viewModel::pickOnProfile,
+            loadPaths = viewModel::trackPaths,
+            onShowStretch = { stretch, points ->
+                viewModel.shownStretch.value = HomeViewModel.ShownStretch(stretch, points)
+                onClose()
+            },
         )
         if (editingDetails) {
             TrackDetailsDialog(

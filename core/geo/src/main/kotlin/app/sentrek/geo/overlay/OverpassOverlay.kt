@@ -34,36 +34,44 @@ object OverpassOverlay {
     /** About 1 m: plenty for trails, keeps lines visually intact at z17. */
     const val SIMPLIFY_TOLERANCE_M = 2.0
 
+    /**
+     * The trails asked for: every path and track, graded or not, so they show when zoomed out;
+     * footways and steps only when graded, which leaves out pavements; via ferratas, their own
+     * kind of way or a path with a ferrata grade.
+     */
+    internal const val TRAILS = "way[\"highway\"~\"^(path|bridleway|track)$\"];" +
+        "way[\"highway\"~\"^(footway|steps)$\"][\"sac_scale\"];" +
+        "way[\"highway\"=\"via_ferrata\"];way[\"via_ferrata_scale\"];"
+
+    /** The places asked for: water, huts, shelters, views, crosses, guideposts, named peaks and passes. */
+    internal val POIS = "nwr[\"natural\"~\"^(cave_entrance|spring)$\"];" +
+        "nwr[\"tourism\"~\"^(wilderness_hut|alpine_hut|viewpoint|camp_site)$\"];" +
+        "nwr[\"amenity\"=\"shelter\"][\"shelter_type\"~\"^(${PoiKind.MOUNTAIN_SHELTERS.joinToString("|")})$\"];" +
+        "nwr[\"amenity\"~\"^(water_point|drinking_water)$\"];" +
+        "nwr[\"historic\"~\"^(memorial|wayside_cross|wayside_shrine|archaeological_site|castle|ruins|monument)$\"];" +
+        "nwr[\"man_made\"=\"cross\"];" +
+        "node[\"information\"~\"^(guidepost|board|map)$\"];" +
+        "node[\"waterway\"=\"waterfall\"];" +
+        "node[\"emergency\"=\"phone\"];" +
+        // Named only: an unnamed bump means nothing in a list of places ahead.
+        "node[\"natural\"~\"^(peak|saddle)$\"][\"name\"];" +
+        "node[\"mountain_pass\"=\"yes\"][\"name\"];"
+
+    /** The hiking routes asked for. */
+    internal const val ROUTES = "rel[\"route\"~\"^(hiking|foot)$\"]"
+
     fun query(box: BoundingBox): String =
         "[out:json][timeout:180][bbox:${box.south},${box.west},${box.north},${box.east}];" +
-            // Every path and track, graded or not, so they show when zoomed out; footways and
-            // steps only when graded, which leaves out pavements.
-            "(way[\"highway\"~\"^(path|bridleway|track)$\"];" +
-            "way[\"highway\"~\"^(footway|steps)$\"][\"sac_scale\"];" +
-            // Via ferratas: their own kind of way, or a path with a ferrata grade.
-            "way[\"highway\"=\"via_ferrata\"];way[\"via_ferrata_scale\"];);" +
+            "($TRAILS);" +
             "convert trail ::id=id(),hw=t[\"highway\"],sac=t[\"sac_scale\"],vis=t[\"trail_visibility\"]," +
             "vf=t[\"via_ferrata_scale\"],nm=t[\"name\"],su=t[\"surface\"],op=t[\"operator\"],::geom=geom();" +
             "out geom;" +
-            "(" +
-            "nwr[\"natural\"~\"^(cave_entrance|spring)$\"];" +
-            "nwr[\"tourism\"~\"^(wilderness_hut|alpine_hut|viewpoint|camp_site)$\"];" +
-            "nwr[\"amenity\"=\"shelter\"][\"shelter_type\"~\"^(${PoiKind.MOUNTAIN_SHELTERS.joinToString("|")})$\"];" +
-            "nwr[\"amenity\"~\"^(water_point|drinking_water)$\"];" +
-            "nwr[\"historic\"~\"^(memorial|wayside_cross|wayside_shrine|archaeological_site|castle|ruins|monument)$\"];" +
-            "nwr[\"man_made\"=\"cross\"];" +
-            "node[\"information\"~\"^(guidepost|board|map)$\"];" +
-            "node[\"waterway\"=\"waterfall\"];" +
-            "node[\"emergency\"=\"phone\"];" +
-            // Named only: an unnamed bump means nothing in a list of places ahead.
-            "node[\"natural\"~\"^(peak|saddle)$\"][\"name\"];" +
-            "node[\"mountain_pass\"=\"yes\"][\"name\"];" +
-            ");" +
+            "($POIS);" +
             "convert poi ::=::,::id=id(),$OSM_TYPE=type(),::geom=center(geom());" +
             "out geom;" +
             // Routes and the routes they're part of (their members by id), then the ways,
             // only within the cell.
-            "rel[\"route\"~\"^(hiking|foot)$\"]->.routes;" +
+            "$ROUTES->.routes;" +
             "rel(br.routes)->.up1;rel(br.up1)->.up2;" +
             "(.routes;.up1;.up2;);out body;" +
             "way(r.routes)(${box.south},${box.west},${box.north},${box.east});" +

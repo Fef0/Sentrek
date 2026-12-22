@@ -310,4 +310,7 @@ Plan one on the map, or import a GPX or KML file.</string>
     <string name="stats_speed_chart">Speed on each walk, while moving · tap a dot</string>
     <string name="stats_average">Average %s</string>
     <string name="section_end">End of section %1$d</string>
+    <string name="stop_reminder_title">Still recording</string>
+    <string name="stop_reminder_start">You’re back where you started. Finished? Tap to stop the recording.</string>
+    <string name="stop_reminder_driving">You’ve been moving at car speed for 3 minutes. Finished walking? Tap to stop the recording.</string>
 </resources>

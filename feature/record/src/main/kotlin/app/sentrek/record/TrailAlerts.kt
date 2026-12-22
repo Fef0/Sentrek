@@ -4,6 +4,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -21,8 +22,11 @@ object TrailAlerts {
     private const val TAG = "TrailAlerts"
     private const val CHANNEL_ID = "alerts"
 
-    /** Notification [id]: one per kind of alert, so a new one replaces its own kind only. */
-    fun ring(context: Context, id: Int, title: String, text: String, pattern: LongArray) {
+    /**
+     * Notification [id]: one per kind of alert, so a new one replaces its own kind only. A tap
+     * opens the app, with [open] when given (to ask something there).
+     */
+    fun ring(context: Context, id: Int, title: String, text: String, pattern: LongArray, open: Intent? = null) {
         vibrate(context, pattern)
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return
@@ -34,8 +38,13 @@ object TrailAlerts {
                     .apply { enableVibration(false) },
             )
         }
-        val openApp = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
-            PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE)
+        val openApp = if (open != null) {
+            // Its own request code: the extras must not be lost to another alert's intent.
+            PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        } else {
+            context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
+                PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE)
+            }
         }
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_record)

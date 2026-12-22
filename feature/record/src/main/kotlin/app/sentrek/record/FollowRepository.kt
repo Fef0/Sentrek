@@ -15,6 +15,7 @@ import app.sentrek.geo.overlay.OverlayLineSource
 import app.sentrek.geo.route.Turns
 import app.sentrek.geo.route.Route
 import app.sentrek.geo.route.PaceTracker
+import app.sentrek.geo.route.ProfileMath
 import app.sentrek.geo.route.RoutePlace
 import app.sentrek.geo.route.RoutePlaces
 import app.sentrek.geo.route.UpcomingPlace
@@ -225,6 +226,9 @@ class FollowRepository @Inject constructor(
         runCatching { TrackingService.start(context) }
             .onFailure { Log.w(TAG, "Cannot start tracking service", it) }
     }
+
+    /** The spot [along] metres from the start of the followed route, as its profile counts them. */
+    fun pointAt(along: Double): LatLon? = route?.let { ProfileMath.pointAt(listOf(it.points), along) }
 
     /** Stops following [trackId], e.g. because it's being deleted. */
     fun stopIfFollowing(trackId: String) {

@@ -27,6 +27,7 @@ The name comes from *sentiero*, Italian for trail, and *trek*.
 - The map shows trails, marked routes with their signs, huts, springs, peaks and viewpoints. Contour lines and hill shading can be turned on in Settings › Map, and the map points turned off.
 - To use it offline, download squares from a grid. A square is about 55 × 55 km and takes around 30 MB.
 - Downloads carry on when you leave the app, with the progress on the map and in a notification. They wait for a connection and try again by themselves. An area is kept only once it has its map and all its details; Stop removes the ones not finished yet.
+- When an area's trail details are more than a week old, a map update first asks whether anything changed there, and downloads them again only if it did. Every 90 days they're downloaded again anyway.
 - Map and app updates wait for Wi-Fi, and a download you start on mobile data asks first. Settings › Advanced › Use mobile data turns this off.
 - Parks and nature reserves are outlined and named. Long-press inside one to see which protected areas you're in.
 - You can colour steep slopes like an avalanche map, and colour trails by difficulty (SAC scale).
@@ -35,6 +36,7 @@ The name comes from *sentiero*, Italian for trail, and *trek*.
 - With the weather forecast comes the avalanche bulletin, where one is published for that spot: the danger level, by height or elevation band, the avalanche problems with the slopes they're on, tomorrow's level once it's out, and the full text. Bulletins come from the European warning services (EAWS, through avalanche.report), Avalanche Canada (Parks Canada included) and the US avalanche centers (avalanche.org), in the app's language when the service publishes in it. A bulletin you looked up is kept, so you still have it without signal while it's valid.
 - The map button's sheet has a legend: what the trail colours and lines, the slope colours, the contour spacing and the icons mean, for the map you're on.
 - A coordinate grid can go over the map: UTM in kilometres, as on paper maps, or latitude and longitude. The numbers run along the top and left edges of the screen.
+- Your altitude can show next to the scale bar (Settings › Map): from the barometer if the phone has one, otherwise from the map's terrain, otherwise from the GPS.
 - You can also open your own `.mbtiles` and `.pmtiles` files.
 - Besides hiking, there's a cycling map (waymarked cycle and mountain bike routes, cycleways) and a winter map (pistes by difficulty, cross-country and ski touring runs, lift names, in winter colours). The button under the compass switches between them and turns the map layers on and off. When you download an area you choose which of these maps it gets.
 
@@ -52,18 +54,22 @@ The name comes from *sentiero*, Italian for trail, and *trek*.
 - Your walks and your routes are kept apart. Walks are what you recorded; routes are what you planned or imported. An imported track with times can count as a walk, and a walk can be copied to Routes to follow it again.
 - Add a note and photos to any route or track, as for places: water on the way, the last bus, a photo of a timetable or a junction. The note goes in the GPX file when you export it, and imported GPX files bring theirs.
 - Duplicate a route to change a copy and keep the original, or make a reversed copy to walk it the other way.
+- A route's sheet lists the named paths and marked routes it goes along, in order, with their lengths. Tap one to see that stretch on the map.
+- Slide a finger along any elevation profile (in the planner, a route's sheet or while following) and a dot shows that spot on the map.
 - Routes shown on the map mark where they start and end, with small arrows the way they go. Where two overlap, only the top one has arrows.
 
 ### Following a route
 - A card at the top shows distance left, climb left and time left. After a while the time is based on how fast you actually walk.
 - Tap the card for the places coming up (huts, springs, peaks), your note on the route and the elevation profile with your position on it.
 - The phone vibrates when you go off the route, and again when you're back on it.
+- The map shows over the lock screen while you follow a route: press the power button to look at it. Nothing can be changed from there; Unlock asks for your phone's unlock and the map stays.
 - You can switch to walking the route the other way without stopping.
 - You can import GPX, KML and KMZ files, or open them from another app.
 
 ### Recording
 - It keeps recording with the screen off, and shows your stats in a notification on the lock screen.
 - You can pause, and add places and photos as you go.
+- It reminds you to stop when you're back where you started, or after a few minutes at car speed. This can be turned off in Settings › Alerts on the trail.
 - Your walks add up to stats for any year or all time: distance, climb, moving time, average speed, climb per hour, your longest walks, and how you compare with signpost times. Charts show the year against the one before and your speed on each walk.
 
 ### Warnings
@@ -86,6 +92,7 @@ You can also set a turnaround alarm.
 
 ### Safety
 - A red SOS button on the map opens a screen with your position in big text (coordinates, UTM and Plus Code), with buttons to call for help and to send your position by SMS to your emergency contact. It asks first, then sends the text itself.
+- The SOS screen also finds the nearest huts and shelters on foot, along the paths, with distance, climb and time. Tap one to see the way there.
 - It can send your position by SMS to someone every 30 or 60 minutes while you record, with the time you started and finished. SMS works without mobile data. In airplane mode it doesn't try, and tells you.
 - "Peaks around" tells you the names of the mountains you can see.
 - When your position is on the map, a compass strip at the top shows where the phone points and the peaks in sight, huts and water that way, with the name and distance of the one nearest straight ahead. It can be turned off in Settings › Map.

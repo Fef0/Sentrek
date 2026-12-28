@@ -26,7 +26,7 @@ The name comes from *sentiero*, Italian for trail, and *trek*.
 ### Maps
 - The map shows trails, marked routes with their signs, huts, springs, peaks and viewpoints. Contour lines and hill shading can be turned on in Settings › Map, and the map points turned off.
 - Satellite, in the map button's sheet, puts photos under the trails: aerial photos in Italy, detailed enough to see single trees, and satellite photos with 10 m detail elsewhere.
-- To use it offline, download squares from a grid. A square is about 55 × 55 km and takes around 30 MB. You can add the photos to a square when you download it or later: about 55 MB more in Italy, 5 MB elsewhere. Offline, the Italian photos show about 4 m per pixel.
+- To use it offline, download squares from a grid. A square is about 55 × 55 km and takes around 30 MB. You can add the photos to a square when you download it or later. In Italy you choose their detail: low (about 7 m per pixel, 15 MB more), medium (4 m, 55 MB) or high (2 m, 180 MB), and you can change it later. Elsewhere they take about 5 MB.
 - Downloads carry on when you leave the app, with the progress on the map and in a notification. They wait for a connection and try again by themselves. An area is kept only once it has its map and all its details; Stop removes the ones not finished yet.
 - When an area's trail details are more than a week old, a map update first asks whether anything changed there, and downloads them again only if it did. Every 90 days they're downloaded again anyway.
 - Map and app updates wait for Wi-Fi, and a download you start on mobile data asks first. Settings › Advanced › Use mobile data turns this off.

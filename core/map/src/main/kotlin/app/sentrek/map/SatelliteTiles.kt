@@ -20,6 +20,21 @@ import kotlin.math.PI
 import kotlin.math.atan
 import kotlin.math.sinh
 
+/**
+ * How sharp the photos downloaded in Italy are; elsewhere the mosaic has a single detail worth
+ * having. Each step is four times the tiles. [zoom]: the last level downloaded.
+ * [metresPerPixel]: about, at Italy's latitudes.
+ */
+enum class SatelliteDetail(val zoom: Int, val metresPerPixel: Int) {
+    Low(14, 7),
+    Medium(15, 4),
+    High(16, 2);
+
+    companion object {
+        fun ofZoom(zoom: Int): SatelliteDetail = entries.lastOrNull { it.zoom <= zoom } ?: Low
+    }
+}
+
 /** Where the photos come from, by place and zoom level. */
 object SatelliteCoverage {
     /** EOX's mosaic: the next level has four times the tiles and nothing more to see. */
@@ -28,9 +43,6 @@ object SatelliteCoverage {
     /** AGEA's aerial photos, closer in than the mosaic is good for, up to the last level it serves. */
     const val ITALY_MIN_ZOOM = 12
     const val MAX_ZOOM = 18
-
-    /** Downloaded in Italy: about 4 m a pixel, single trees show. Each level more is four times the size. */
-    const val ITALY_OFFLINE_ZOOM = 15
 
     /** Italy, roughly: a tile outside isn't asked of AGEA. */
     private val ITALY = listOf(
@@ -43,8 +55,8 @@ object SatelliteCoverage {
 
     fun inItaly(box: BoundingBox): Boolean = ITALY.any { it.intersects(box) }
 
-    /** The last level worth downloading for [box]. */
-    fun offlineZoom(box: BoundingBox): Int = if (inItaly(box)) ITALY_OFFLINE_ZOOM else WORLD_MAX_ZOOM
+    /** The last level to download for [box] at [detail]. */
+    fun offlineZoom(box: BoundingBox, detail: SatelliteDetail): Int = if (inItaly(box)) detail.zoom else WORLD_MAX_ZOOM
 
     internal fun box(z: Int, x: Int, y: Int): BoundingBox {
         val n = 1 shl z

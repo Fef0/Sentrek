@@ -1,6 +1,7 @@
 package app.sentrek.maps
 
 import app.sentrek.geo.overlay.MapKind
+import app.sentrek.map.SatelliteDetail
 
 /**
  * Everything downloading now, said once for the Maps screen, the main map and the
@@ -46,7 +47,13 @@ internal val RegionState.isPending: Boolean
  * Each detail file counts for one part.
  */
 private const val MAP_PARTS = 4f
-private const val SATELLITE_PARTS = 1f
+
+/** The photos' share grows with their detail: the sharpest are several times the map. */
+private fun satelliteParts(detail: SatelliteDetail?): Float = when (detail) {
+    null, SatelliteDetail.Low -> 1f
+    SatelliteDetail.Medium -> 3f
+    SatelliteDetail.High -> 10f
+}
 
 /** How far along this area is, 0 to 1: the same parts as the whole batch's. */
 internal fun RegionState.progress(): Float {
@@ -61,8 +68,8 @@ internal fun RegionState.progress(): Float {
         TrailsDownload.Ready, TrailsDownload.Failed -> 1f
         else -> satelliteFraction.coerceIn(0f, 1f)
     }
-    val parts = MAP_PARTS + this.details.size + if (satellite != null) SATELLITE_PARTS else 0f
-    return (map * MAP_PARTS + details + photos * SATELLITE_PARTS) / parts
+    val photoParts = if (satellite != null) satelliteParts(satelliteDetail) else 0f
+    return (map * MAP_PARTS + details + photos * photoParts) / (MAP_PARTS + this.details.size + photoParts)
 }
 
 /**

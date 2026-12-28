@@ -68,6 +68,8 @@ import app.sentrek.ui.ConfirmDialog
 import app.sentrek.ui.TouchTarget
 import app.sentrek.ui.MapButton
 import app.sentrek.map.MapHeights
+import app.sentrek.map.SatelliteCoverage
+import app.sentrek.map.SatelliteDetail
 import app.sentrek.ui.Format
 import app.sentrek.ui.MapCredit
 import app.sentrek.ui.safeTopPadding
@@ -96,6 +98,7 @@ fun RegionsScreen(
     val flyTo by viewModel.flyTo.collectAsStateWithLifecycle()
     val extras by viewModel.extras.collectAsStateWithLifecycle()
     val satellite by viewModel.satellite.collectAsStateWithLifecycle()
+    val satelliteDetail by viewModel.satelliteDetail.collectAsStateWithLifecycle()
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     var view by remember { mutableStateOf<BoundingBox?>(null) }
@@ -215,6 +218,8 @@ fun RegionsScreen(
             onToggleExtra = viewModel::toggleExtra,
             satellite = satellite,
             onToggleSatellite = viewModel::toggleSatellite,
+            satelliteDetail = satelliteDetail,
+            onSatelliteDetail = viewModel::setSatelliteDetail,
             onSaveExtras = { if (viewModel.extrasToDownload()) overMobile(viewModel::saveExtras) else viewModel.saveExtras() },
             onDownload = download,
             onDelete = {
@@ -334,13 +339,16 @@ private fun RegionsPanel(
     /** What is downloading now, null when nothing is. */
     status: DownloadStatus?,
     /** About how many bytes downloading areas, and the photos of areas, takes; and the space left. */
-    estimate: (Collection<RegionCell>, Collection<RegionCell>) -> Pair<Long, Long>,
+    estimate: (Collection<RegionCell>, Collection<RegionCell>, SatelliteDetail) -> Pair<Long, Long>,
     /** The extra maps chosen for the selected areas. */
     extras: Set<MapKind>,
     onToggleExtra: (MapKind) -> Unit,
     /** Whether they get the satellite photos. */
     satellite: Boolean,
     onToggleSatellite: () -> Unit,
+    /** How sharp, where there is a choice. */
+    satelliteDetail: SatelliteDetail,
+    onSatelliteDetail: (SatelliteDetail) -> Unit,
     onSaveExtras: () -> Unit,
     onDownload: () -> Unit,
     onDelete: () -> Unit,
@@ -358,9 +366,10 @@ private fun RegionsPanel(
     val toDelete = selection.count { it in regions }
     val trailsFailed = regions.values.count { it.trails == TrailsDownload.Failed }
     val extrasFailed = regions.values.count { TrailsDownload.Failed in it.extras.values }
+    val chosenPhotos = satelliteDetail.takeIf { satellite }
     // Selected areas on the phone whose extra maps aren't the ones chosen.
     val extrasChanged = selection.any { cell ->
-        regions[cell]?.let { it.extras.keys != extras || (it.satellite != null) != satellite } == true
+        regions[cell]?.let { it.extras.keys != extras || it.photosDiffer(chosenPhotos) } == true
     }
     val satelliteFailed = regions.values.count { it.satellite == TrailsDownload.Failed }
     val storedBytes = regions.values.sumOf(RegionState::bytes)
@@ -396,9 +405,9 @@ private fun RegionsPanel(
 
             if (selection.isNotEmpty()) {
                 val new = selection.filter { it !in regions }
-                val photos = if (satellite) selection.filter { regions[it]?.satellite == null } else emptyList()
+                val photos = if (satellite) selection.filter { regions[it]?.photosToDownload(satelliteDetail) != false } else emptyList()
                 if (new.isNotEmpty() || photos.isNotEmpty()) {
-                    val (needed, free) = remember(new, photos) { estimate(new, photos) }
+                    val (needed, free) = remember(new, photos, satelliteDetail) { estimate(new, photos, satelliteDetail) }
                     val size = Formatter.formatShortFileSize(context, needed)
                     val left = Formatter.formatShortFileSize(context, free)
                     if (needed > free) {
@@ -417,7 +426,11 @@ private fun RegionsPanel(
                     val size = Formatter.formatShortFileSize(context, bytes)
                     Text(stringResource(R.string.regions_downloaded_on, size, day), style = MaterialTheme.typography.bodyLarge)
                 }
-                MapKinds(extras, onToggleExtra, satellite, onToggleSatellite)
+                // The satellite photos outside Italy have one detail: nothing to choose.
+                val chooseDetail = satellite && selection.any { SatelliteCoverage.inItaly(it.bbox) }
+                // One hint at a time: the panel must leave room for the map.
+                MapKinds(extras, onToggleExtra, satellite, onToggleSatellite, showHint = !chooseDetail)
+                if (chooseDetail) PhotoDetail(satelliteDetail, onSatelliteDetail)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     // Three buttons at most, wide enough for gloves: new areas first.
                     if (toDownload > 0) {
@@ -543,7 +556,7 @@ private fun ImportedMapsDialog(
 /** Which maps the selected areas get: hiking always; cycling, winter and the satellite photos if chosen. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MapKinds(extras: Set<MapKind>, onToggle: (MapKind) -> Unit, satellite: Boolean, onToggleSatellite: () -> Unit) {
+private fun MapKinds(extras: Set<MapKind>, onToggle: (MapKind) -> Unit, satellite: Boolean, onToggleSatellite: () -> Unit, showHint: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -559,12 +572,43 @@ private fun MapKinds(extras: Set<MapKind>, onToggle: (MapKind) -> Unit, satellit
             }
             MapChip(stringResource(R.string.regions_satellite), selected = satellite, onClick = onToggleSatellite)
         }
+        if (showHint) {
+            Text(
+                stringResource(R.string.regions_kinds_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** How sharp the downloaded photos of Italy are: the size above follows the choice. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PhotoDetail(detail: SatelliteDetail, onDetail: (SatelliteDetail) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.regions_detail_label), style = MaterialTheme.typography.titleSmall)
+            for (d in SatelliteDetail.entries) {
+                MapChip(stringResource(detailName(d)), selected = d == detail) { onDetail(d) }
+            }
+        }
         Text(
-            stringResource(R.string.regions_kinds_hint),
+            stringResource(R.string.regions_detail_hint, detail.metresPerPixel),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+private fun detailName(detail: SatelliteDetail) = when (detail) {
+    SatelliteDetail.Low -> R.string.regions_detail_low
+    SatelliteDetail.Medium -> R.string.regions_detail_medium
+    SatelliteDetail.High -> R.string.regions_detail_high
 }
 
 @Composable

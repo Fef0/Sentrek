@@ -98,6 +98,10 @@ class DownloadStatusTest {
         // Map 4 parts, trails 1, photos 1: 5.5 of 6.
         assertEquals(5.5f / 6, status.fraction, 1e-4f)
 
+        // Sharper photos are more of the download: 10 parts of 15.
+        val sharp = state.copy(satelliteDetail = app.sentrek.map.SatelliteDetail.High)
+        assertEquals(10f / 15, downloadStatus(listOf(sharp), online = true)!!.fraction, 1e-4f)
+
         // Given up on: over, though the area isn't complete. The map counts as whole.
         val failed = state.copy(satellite = TrailsDownload.Failed)
         assertNull(downloadStatus(listOf(failed), online = true))

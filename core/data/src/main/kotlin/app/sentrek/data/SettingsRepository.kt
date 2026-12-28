@@ -1,6 +1,7 @@
 package app.sentrek.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
@@ -259,31 +260,6 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         context.settings.edit { it[OFF_ROUTE_VIBRATION] = on }
     }
 
-    /**
-     * For long trips: GPS fixes further apart, the map capped at a lower frame rate and no
-     * contour lines. The theme and map stay as the user chose them.
-     */
-    val batterySaver: Flow<Boolean> =
-        prefs { it[BATTERY_SAVER] ?: false }
-
-    suspend fun setBatterySaver(on: Boolean) {
-        context.settings.edit { it[BATTERY_SAVER] = on }
-    }
-
-    /**
-     * Survival situations only (Settings > Advanced): everything at the bare minimum. Turning
-     * it on turns battery saver off, which it replaces.
-     */
-    val staminaMode: Flow<Boolean> =
-        prefs { it[STAMINA_MODE] ?: false }
-
-    suspend fun setStaminaMode(on: Boolean) {
-        context.settings.edit {
-            it[STAMINA_MODE] = on
-            if (on) it[BATTERY_SAVER] = false
-        }
-    }
-
     /** When the power modes come on by themselves (Settings > Advanced). */
     val autoPower: Flow<AutoPower> =
         prefs {
@@ -295,6 +271,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
                 staminaArmed = it[AUTO_STAMINA_ARMED] ?: true,
                 phoneSaverSeen = it[PHONE_SAVER_SEEN] ?: false,
                 saverByPhone = it[SAVER_BY_PHONE] ?: false,
+                mode = it.mode(),
+                turnedOn = it.turnedOnByApp(),
             )
         }
 
@@ -311,31 +289,71 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         context.settings.edit { it[if (stamina) AUTO_STAMINA_ARMED else AUTO_SAVER_ARMED] = armed }
     }
 
-    /** The phone's battery saver as last seen, and whether ours is on because of it. */
-    suspend fun setPhoneSaver(seen: Boolean, saverByPhone: Boolean) {
+    /** The phone's battery saver as last seen. */
+    suspend fun setPhoneSaverSeen(seen: Boolean) {
+        context.settings.edit { it[PHONE_SAVER_SEEN] = seen }
+    }
+
+    /**
+     * Battery saver or stamina mode turned on by the app itself, [byPhone] when it follows the
+     * phone's battery saver. The mode chosen by hand is kept, for [endAutoMode].
+     */
+    suspend fun startAutoMode(mode: PowerMode, byPhone: Boolean = false) {
         context.settings.edit {
-            it[PHONE_SAVER_SEEN] = seen
-            it[SAVER_BY_PHONE] = saverByPhone
+            if (it.turnedOnByApp() == null) it[AUTO_BEFORE] = it.mode().name
+            it.setMode(mode)
+            it[AUTO_MODE] = mode.name
+            it[SAVER_BY_PHONE] = byPhone
         }
     }
 
-    /** Normal, battery saver or stamina mode, as chosen in Settings. */
+    /**
+     * Back to the mode chosen by hand, if the app turned the current one on. Everything can
+     * then come on again by itself.
+     */
+    suspend fun endAutoMode() {
+        context.settings.edit {
+            if (it.turnedOnByApp() == null) return@edit
+            it.setMode(PowerMode.entries.find { mode -> mode.name == it[AUTO_BEFORE] } ?: PowerMode.Normal)
+            it.forgetAutoMode()
+            it[AUTO_SAVER_ARMED] = true
+            it[AUTO_STAMINA_ARMED] = true
+            it[PHONE_SAVER_SEEN] = false
+        }
+    }
+
+    /** Normal, battery saver or stamina mode, chosen by hand: it stays until changed by hand. */
     suspend fun setPowerMode(mode: PowerMode) {
         context.settings.edit {
-            it[STAMINA_MODE] = mode == PowerMode.Stamina
-            it[BATTERY_SAVER] = mode == PowerMode.Saver
+            it.setMode(mode)
+            it.forgetAutoMode()
         }
     }
 
     /** Which of normal, battery saver and stamina mode is on. */
     val powerMode: Flow<PowerMode> =
-        prefs {
-            when {
-                it[STAMINA_MODE] == true -> PowerMode.Stamina
-                it[BATTERY_SAVER] == true -> PowerMode.Saver
-                else -> PowerMode.Normal
-            }
-        }
+        prefs { it.mode() }
+
+    private fun Preferences.mode(): PowerMode = when {
+        this[STAMINA_MODE] == true -> PowerMode.Stamina
+        this[BATTERY_SAVER] == true -> PowerMode.Saver
+        else -> PowerMode.Normal
+    }
+
+    /** The current mode when the app turned it on. Up to 0.33.0 only the phone's saver was noted. */
+    private fun Preferences.turnedOnByApp(): PowerMode? =
+        mode().takeIf { it != PowerMode.Normal && (it.name == this[AUTO_MODE] || it == PowerMode.Saver && this[SAVER_BY_PHONE] == true) }
+
+    private fun MutablePreferences.setMode(mode: PowerMode) {
+        this[STAMINA_MODE] = mode == PowerMode.Stamina
+        this[BATTERY_SAVER] = mode == PowerMode.Saver
+    }
+
+    private fun MutablePreferences.forgetAutoMode() {
+        remove(AUTO_MODE)
+        remove(AUTO_BEFORE)
+        this[SAVER_BY_PHONE] = false
+    }
 
     /** GPS fix intervals (Settings > Advanced); the power mode is applied by the callers. */
     val gpsTiming: Flow<GpsTiming> =
@@ -711,6 +729,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val AUTO_STAMINA_ARMED = booleanPreferencesKey("auto_stamina_armed")
         val PHONE_SAVER_SEEN = booleanPreferencesKey("phone_saver_seen")
         val SAVER_BY_PHONE = booleanPreferencesKey("saver_by_phone")
+        val AUTO_MODE = stringPreferencesKey("auto_mode")
+        val AUTO_BEFORE = stringPreferencesKey("auto_before")
         val GPS_SCREEN_MS = longPreferencesKey("gps_screen_ms")
         val GPS_FOLLOW_MS = longPreferencesKey("gps_follow_ms")
         val GPS_RECORD_MS = longPreferencesKey("gps_record_ms")
@@ -752,7 +772,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         /** State kept in the same store that [resetAll] leaves alone. */
         private val NOT_SETTINGS = setOf(
             CAMERA_LAT, CAMERA_LON, CAMERA_ZOOM, CAMERA_BEARING,
-            AUTO_SAVER_ARMED, AUTO_STAMINA_ARMED, PHONE_SAVER_SEEN, SAVER_BY_PHONE, MAP_REMINDER_SNOOZED,
+            AUTO_SAVER_ARMED, AUTO_STAMINA_ARMED, PHONE_SAVER_SEEN, SAVER_BY_PHONE, AUTO_MODE, AUTO_BEFORE, MAP_REMINDER_SNOOZED,
         )
     }
 }

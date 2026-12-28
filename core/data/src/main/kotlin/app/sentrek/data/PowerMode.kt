@@ -19,6 +19,10 @@ data class AutoPower(
     val phoneSaverSeen: Boolean = false,
     /** Ours was turned on because the phone's was: it goes off with it. */
     val saverByPhone: Boolean = false,
+    /** The mode that is on, read together with the rest. */
+    val mode: PowerMode = PowerMode.Normal,
+    /** The mode that is on, when the app turned it on; null when it was chosen by hand. */
+    val turnedOn: PowerMode? = null,
 ) {
     companion object {
         const val DEFAULT_SAVER_AT = 25

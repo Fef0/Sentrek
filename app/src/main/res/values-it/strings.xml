@@ -330,7 +330,7 @@
     <string name="settings_auto_saver">Risparmio batteria al</string>
     <string name="settings_auto_stamina">Modalità estrema al</string>
     <string name="settings_auto_power">Modalità batteria automatiche</string>
-    <string name="settings_auto_hint">Quando non sei in carica, il risparmio batteria e poi la modalità estrema si attivano da soli man mano che la batteria scende. Il risparmio batteria si attiva anche con quello del telefono. Se spegni tu una modalità, resta spenta finché la batteria non è stata ricaricata sopra quel livello.</string>
+    <string name="settings_auto_hint">Il risparmio batteria e poi la modalità estrema si attivano da soli man mano che la batteria scende, e si spengono quando metti il telefono in carica. Se quando lo stacchi la batteria è ancora bassa, si riattivano. Il risparmio batteria si attiva anche con quello del telefono. Una modalità che accendi tu resta accesa, e una che spegni resta spenta finché non metti il telefono in carica.</string>
     <string name="auto_channel">Modalità batteria</string>
     <string name="auto_saver_title">Risparmio batteria attivo</string>
     <string name="auto_saver_text">Batteria al %d%%. Da ora GPS più lento e niente curve di livello. Puoi spegnerlo in Impostazioni.</string>

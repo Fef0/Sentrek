@@ -96,20 +96,23 @@ private fun number(value: Double): String =
 /**
  * The map data credit, shown on the first map after the app starts and faded out after a few
  * seconds, as the OpenStreetMap attribution guidelines allow. The full credits stay in
- * Settings > About.
+ * Settings > About. [extra]: the credit of another source on the map (the satellite photos),
+ * shown the same way the first time that source is.
  */
 @Composable
-fun MapCredit(modifier: Modifier = Modifier) {
+fun MapCredit(modifier: Modifier = Modifier, extra: String? = null) {
     var shown by remember { mutableStateOf(!creditShown) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(extra) {
+        if (extra != null && extra != extraShown) shown = true
         if (!shown) return@LaunchedEffect
         delay(CREDIT_MS)
         shown = false
         creditShown = true
+        extraShown = extra ?: extraShown
     }
     AnimatedVisibility(shown, modifier, exit = fadeOut()) {
         Text(
-            MAP_CREDIT,
+            if (extra == null) MAP_CREDIT else "$MAP_CREDIT\n$extra",
             style = MaterialTheme.typography.labelSmall,
             color = Color(0xFF333333),
             modifier = Modifier
@@ -124,4 +127,5 @@ private const val CREDIT_MS = 5_000L
 
 /** Once per start of the app, not on every screen that draws a map. */
 private var creditShown = false
+private var extraShown: String? = null
 private const val MAP_CREDIT = "© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors"

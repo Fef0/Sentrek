@@ -52,7 +52,7 @@ class MapLayers(
 )
 
 /**
- * The map button's sheet: hiking, cycling or winter map, and the layers drawn on it. Each
+ * The map button's sheet: hiking, cycling or winter map, satellite photos, and the layers on it. Each
  * change applies at once, the sheet stays open to see it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -60,6 +60,8 @@ class MapLayers(
 fun MapLayersSheet(
     kind: MapKind,
     onKind: (MapKind) -> Unit,
+    satellite: Boolean,
+    onSatellite: (Boolean) -> Unit,
     layers: MapLayers,
     onDifficulty: (Boolean) -> Unit,
     onContours: (Boolean) -> Unit,
@@ -91,6 +93,8 @@ fun MapLayersSheet(
                 KindRow(k, selected = k == kind, onClick = { onKind(k) })
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            SatelliteRow(satellite, onSatellite)
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -113,7 +117,7 @@ fun MapLayersSheet(
             // so the sheet doesn't change height under the finger when the map changes.
             LayerRow(stringResource(R.string.settings_trail_difficulty), layers.difficulty, onDifficulty, enabled = kind == MapKind.Hiking)
             LayerRow(stringResource(R.string.settings_contours), layers.contours, onContours)
-            LayerRow(stringResource(R.string.settings_hillshade), layers.hillshade, onHillshade)
+            LayerRow(stringResource(R.string.settings_hillshade), layers.hillshade, onHillshade, enabled = !satellite)
             LayerRow(stringResource(R.string.settings_slopes), layers.slopes, onSlopes)
             LayerRow(stringResource(R.string.settings_map_points), layers.points, onPoints)
             Text(stringResource(R.string.grid_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
@@ -183,6 +187,27 @@ private fun KindRow(kind: MapKind, selected: Boolean, onClick: () -> Unit) {
             Text(stringResource(hint), style = MaterialTheme.typography.bodyMedium)
         }
         RadioButton(selected = selected, onClick = null)
+    }
+}
+
+/** The photos go with any of the maps above: a switch, not a fourth choice. */
+@Composable
+private fun SatelliteRow(checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = TouchTarget)
+            .toggleable(checked, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Icon(SentrekIcons.Satellite, contentDescription = null)
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.map_satellite), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.map_satellite_hint), style = MaterialTheme.typography.bodyMedium)
+        }
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 

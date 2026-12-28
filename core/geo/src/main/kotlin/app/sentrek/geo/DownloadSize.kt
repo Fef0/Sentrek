@@ -9,6 +9,9 @@ object DownloadSize {
     /** About 20 MB for an area in the Alps, as measured with OpenFreeMap tiles and the terrain. */
     const val TYPICAL_BYTES_PER_TILE = 20_000.0
 
+    /** Photos: about 5 MB for an area with the satellite mosaic, 55 MB with Italy's aerial photos. */
+    const val SATELLITE_BYTES_PER_TILE = 14_000.0
+
     /** Trail details: a few hundred KB for a dense alpine area. */
     const val TRAILS_BYTES = 300_000L
 

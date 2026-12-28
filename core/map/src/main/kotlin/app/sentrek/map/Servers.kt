@@ -21,7 +21,10 @@ enum class Server(val defaults: List<String>, private val prefix: Boolean) {
             "https://overpass.private.coffee/api/interpreter",
         ),
         prefix = false,
-    );
+    ),
+
+    /** Satellite photos: JPEG tiles, `{z}/{y}/{x}.jpg`. One set here replaces the aerial photos too ([SatelliteTiles]). */
+    Satellite(listOf("https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/"), prefix = true);
 
     /** [url] on [custom] instead, or null when it isn't one of this server's. */
     internal fun route(url: String, custom: String): String? {

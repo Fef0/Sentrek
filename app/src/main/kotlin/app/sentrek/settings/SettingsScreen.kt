@@ -409,6 +409,13 @@ class SettingsViewModel @Inject constructor(
     val showHillshade: StateFlow<Boolean> =
         settings.showHillshade.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    val showSatellite: StateFlow<Boolean> =
+        settings.showSatellite.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun setShowSatellite(show: Boolean) {
+        viewModelScope.launch { settings.setShowSatellite(show) }
+    }
+
     fun setShowHillshade(show: Boolean) {
         viewModelScope.launch { settings.setShowHillshade(show) }
     }
@@ -593,9 +600,16 @@ private fun MapSettings(viewModel: SettingsViewModel, onBack: () -> Unit) {
             checked = showMapPoints,
             onChange = viewModel::setShowMapPoints,
         )
-        // Stamina mode hides it; battery saver leaves it.
+        val showSatellite by viewModel.showSatellite.collectAsStateWithLifecycle()
         ToggleRow(
-            enabled = !stamina,
+            title = stringResource(R.string.map_satellite),
+            hint = stringResource(R.string.map_satellite_hint),
+            checked = showSatellite,
+            onChange = viewModel::setShowSatellite,
+        )
+        // Stamina mode hides it, and so do the satellite photos; battery saver leaves it.
+        ToggleRow(
+            enabled = !stamina && !showSatellite,
             title = stringResource(R.string.settings_hillshade),
             hint = stringResource(R.string.settings_hillshade_hint),
             checked = showHillshade,
@@ -1328,12 +1342,14 @@ private fun serverTitle(server: Server) = when (server) {
     Server.Tiles -> R.string.settings_server_tiles
     Server.Terrain -> R.string.settings_server_terrain
     Server.Trails -> R.string.settings_server_trails
+    Server.Satellite -> R.string.map_satellite
 }
 
 private fun serverHint(server: Server) = when (server) {
     Server.Tiles -> R.string.settings_server_tiles_hint
     Server.Terrain -> R.string.settings_server_terrain_hint
     Server.Trails -> R.string.settings_server_trails_hint
+    Server.Satellite -> R.string.settings_server_satellite_hint
 }
 
 /**

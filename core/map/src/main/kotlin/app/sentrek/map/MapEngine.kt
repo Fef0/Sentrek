@@ -28,6 +28,8 @@ object MapEngine {
         val userAgent = "Sentrek/$appVersion (Android)"
         httpClient = OkHttpClient.Builder()
             .dispatcher(Dispatcher().apply { maxRequestsPerHost = MAX_REQUESTS_PER_HOST })
+            // First: the tiles it asks for pass through the others.
+            .addInterceptor(SatelliteTiles)
             .addInterceptor(ServerInterceptor)
             .addInterceptor(BundledAssetInterceptor(context.applicationContext))
             .addInterceptor(MapSlopes.Tiles)

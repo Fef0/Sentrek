@@ -181,6 +181,8 @@ object DownloadNotifications {
         DownloadStatus.Step.Trails -> context.getString(R.string.download_step_trails)
         DownloadStatus.Step.Pistes -> context.getString(R.string.download_step_pistes)
         DownloadStatus.Step.Cycling -> context.getString(R.string.download_step_cycling)
+        DownloadStatus.Step.Satellite ->
+            context.getString(R.string.download_step_satellite, Formatter.formatShortFileSize(context, status.mapBytes))
         DownloadStatus.Step.Queued -> context.getString(R.string.download_step_queued)
     }
 

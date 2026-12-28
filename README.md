@@ -25,7 +25,8 @@ The name comes from *sentiero*, Italian for trail, and *trek*.
 
 ### Maps
 - The map shows trails, marked routes with their signs, huts, springs, peaks and viewpoints. Contour lines and hill shading can be turned on in Settings › Map, and the map points turned off.
-- To use it offline, download squares from a grid. A square is about 55 × 55 km and takes around 30 MB.
+- Satellite, in the map button's sheet, puts photos under the trails: aerial photos in Italy, detailed enough to see single trees, and satellite photos with 10 m detail elsewhere.
+- To use it offline, download squares from a grid. A square is about 55 × 55 km and takes around 30 MB. You can add the photos to a square when you download it or later: about 55 MB more in Italy, 5 MB elsewhere. Offline, the Italian photos show about 4 m per pixel.
 - Downloads carry on when you leave the app, with the progress on the map and in a notification. They wait for a connection and try again by themselves. An area is kept only once it has its map and all its details; Stop removes the ones not finished yet.
 - When an area's trail details are more than a week old, a map update first asks whether anything changed there, and downloads them again only if it did. Every 90 days they're downloaded again anyway.
 - Map and app updates wait for Wi-Fi, and a download you start on mobile data asks first. Settings › Advanced › Use mobile data turns this off.
@@ -105,6 +106,7 @@ You can also set a turnaround alarm.
 ### Your own servers
 Sentrek gets its data from free public services, so it doesn't depend on a server of mine. If one of them shuts down or changes its rules, you can host your own copy and point the app to it in Settings › Advanced › Servers. This works for:
 - map tiles (any server in the OpenFreeMap format)
+- satellite photos (JPEG tiles; yours replaces the Italian aerial photos too)
 - terrain (Terrarium elevation tiles)
 - trail details (any Overpass API server)
 
@@ -113,7 +115,7 @@ Sentrek gets its data from free public services, so it doesn't depend on a serve
 Everything you save (tracks, routes, places, photos) stays on your phone. You can back it up to a file from the settings.
 
 The app only goes online to:
-- load map and terrain tiles
+- load map and terrain tiles, and photos if you turn on Satellite or download an area with them
 - get trail details (and pistes or cycle routes, if you pick those maps) for the areas you download
 - get the weather forecast and the avalanche bulletin, when you ask for the forecast
 - look for a new version of the app on GitHub, if you installed it from the Releases page (you can turn this off in Settings › About)
@@ -147,6 +149,8 @@ cd Sentrek
 - Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, under the Open Database License
 - Vector tiles: [OpenFreeMap](https://openfreemap.org/), [OpenMapTiles](https://openmaptiles.org/) schema
 - Terrain: Mapzen terrain tiles on [AWS Open Data](https://registry.opendata.aws/terrain-tiles/)
+- Satellite photos: [EOxCloudless](https://cloudless.eox.at) by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016), CC BY 4.0
+- Aerial photos of Italy: © [AGEA](https://geoportale.agea.gov.it/), 2022–2024, CC BY 4.0, combined with the satellite photos along the borders
 - Trail details: [Overpass API](https://overpass-api.de/) (FOSSGIS, VK Maps, private.coffee)
 - Weather: [Open-Meteo](https://open-meteo.com/)
 - Avalanche bulletins: the [European avalanche warning services](https://www.avalanches.org/) through [avalanche.report](https://avalanche.report/), [Avalanche Canada](https://avalanche.ca/) and the US avalanche centers through [avalanche.org](https://avalanche.org/). Each bulletin names the service that wrote it.

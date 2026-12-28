@@ -258,6 +258,13 @@ class HomeViewModel @Inject constructor(
     val showSlopesSetting: StateFlow<Boolean> =
         settings.showSlopes.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    val showSatellite: StateFlow<Boolean> =
+        settings.showSatellite.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun setShowSatellite(show: Boolean) {
+        viewModelScope.launch { settings.setShowSatellite(show) }
+    }
+
     fun setShowContours(show: Boolean) {
         viewModelScope.launch { settings.setShowContours(show) }
     }

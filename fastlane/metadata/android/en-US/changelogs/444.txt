@@ -1,0 +1,3 @@
+• Battery saver and stamina mode go off when you plug the phone in, if they had come on by themselves
+• If the battery is still low when you unplug it, they come back on
+• Fixed: at a very low battery, battery saver could come on instead of stamina mode

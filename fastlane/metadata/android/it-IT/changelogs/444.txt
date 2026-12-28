@@ -1,0 +1,3 @@
+• Il risparmio batteria e la modalità estrema si spengono quando metti il telefono in carica, se si erano attivati da soli
+• Se quando lo stacchi la batteria è ancora bassa, si riattivano
+• Corretto: con la batteria quasi scarica poteva attivarsi il risparmio batteria invece della modalità estrema

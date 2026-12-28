@@ -1,0 +1,4 @@
+• Satellite photos under the trails: turn on Satellite in the map button's sheet or in Settings › Map
+• In Italy they are aerial photos, detailed enough to see single trees; elsewhere they have 10 m detail
+• For offline use, tick Satellite when you download an area, or add it to one you already have
+• You can set your own server for the photos

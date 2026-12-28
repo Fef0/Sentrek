@@ -1,0 +1,5 @@
+• Fixed: downloaded maps could lose woods, roads and names offline. Yours are repaired at the first start
+• Map updates keep the old map until the new one is complete
+• Satellite photos under the trails: turn on Satellite from the map button. Aerial photos in Italy, 10 m detail elsewhere
+• Offline too: tick Satellite when you download an area. In Italy, choose low, medium or high detail
+• Your own server for the photos

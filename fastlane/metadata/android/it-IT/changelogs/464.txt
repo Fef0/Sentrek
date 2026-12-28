@@ -1,0 +1,5 @@
+• Corretto: offline, le mappe scaricate potevano perdere boschi, strade e nomi. Le tue vengono sistemate al primo avvio
+• Gli aggiornamenti tengono la vecchia mappa finché la nuova non è completa
+• Foto satellitari sotto i sentieri: attiva Satellite dal pulsante della mappa. Foto aeree in Italia, dettaglio di 10 m altrove
+• Anche offline: spunta Satellite quando scarichi una zona. In Italia scegli il dettaglio
+• Un tuo server per le foto

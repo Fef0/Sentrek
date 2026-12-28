@@ -70,7 +70,7 @@
     <string name="regions_kind_hiking">Hiking</string>
     <string name="regions_kind_cycling">Cycling</string>
     <string name="regions_kind_winter">Winter</string>
-    <string name="regions_kinds_hint">Cycling and Winter add cycle routes and pistes to the same map.</string>
+    <string name="regions_kinds_hint">Cycling and Winter add cycle routes and pistes to the same map, Satellite adds photos of the ground.</string>
     <string name="regions_save">Save (%d)</string>
     <string name="regions_cell_pistes">Getting pistes</string>
     <string name="regions_cell_cycling">Getting cycle routes</string>
@@ -109,4 +109,16 @@
     <string name="confirm_stop_downloads_title">Stop downloading?</string>
     <string name="confirm_stop_downloads_text">Areas not finished yet are removed, map and all. Areas already on the phone stay as they were.</string>
     <string name="confirm_stop_downloads">Stop</string>
+    <string name="regions_satellite">Satellite</string>
+    <string name="regions_detail_label">Photo detail</string>
+    <string name="regions_detail_low">Low</string>
+    <string name="regions_detail_medium">Medium</string>
+    <string name="regions_detail_high">High</string>
+    <string name="regions_detail_hint">Photos in Italy: about %d m per pixel.</string>
+    <string name="regions_cell_satellite">Satellite photos</string>
+    <string name="download_step_satellite">Satellite photos: %s so far</string>
+    <plurals name="regions_satellite_failed">
+        <item quantity="one">%d area is missing some satellite photos</item>
+        <item quantity="other">%d areas are missing some satellite photos</item>
+    </plurals>
 </resources>

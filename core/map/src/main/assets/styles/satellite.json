@@ -1,0 +1,13 @@
+{
+  "version": 8,
+  "name": "Sentrek satellite (offline downloads only)",
+  "sources": {
+    "satellite": {
+      "type": "raster",
+      "tiles": ["https://satellite.sentrek.invalid/{z}/{x}/{y}.jpg"],
+      "tileSize": 256,
+      "maxzoom": 18
+    }
+  },
+  "layers": [{ "id": "satellite", "type": "raster", "source": "satellite" }]
+}

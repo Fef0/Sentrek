@@ -550,6 +550,14 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         context.settings.edit { it[SHOW_HILLSHADE] = show }
     }
 
+    /** Satellite photos instead of the drawn ground. */
+    val showSatellite: Flow<Boolean> =
+        prefs { it[SHOW_SATELLITE] ?: false }
+
+    suspend fun setShowSatellite(show: Boolean) {
+        context.settings.edit { it[SHOW_SATELLITE] = show }
+    }
+
     /** Lines of a coordinate grid over the map: none, UTM or latitude and longitude. */
     val coordinateGrid: Flow<CoordinateGrid.Kind> =
         prefs { p -> CoordinateGrid.Kind.entries.firstOrNull { it.name == p[COORDINATE_GRID] } ?: CoordinateGrid.Kind.Off }
@@ -748,6 +756,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val SHOW_CONTOURS = booleanPreferencesKey("show_contours")
         val SHOW_SLOPES = booleanPreferencesKey("show_slopes")
         val SHOW_HILLSHADE = booleanPreferencesKey("show_hillshade")
+        val SHOW_SATELLITE = booleanPreferencesKey("show_satellite")
         val SHOW_MAP_POINTS = booleanPreferencesKey("show_map_points")
         val COORDINATE_GRID = stringPreferencesKey("coordinate_grid")
         val SHOW_TRACK_ARROWS = booleanPreferencesKey("show_track_arrows")

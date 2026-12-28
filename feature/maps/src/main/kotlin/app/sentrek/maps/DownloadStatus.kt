@@ -1,6 +1,7 @@
 package app.sentrek.maps
 
 import app.sentrek.geo.overlay.MapKind
+import app.sentrek.map.SatelliteDetail
 
 /**
  * Everything downloading now, said once for the Maps screen, the main map and the
@@ -15,11 +16,11 @@ data class DownloadStatus(
     /** The whole batch, 0 to 1. */
     val fraction: Float,
     val step: Step,
-    /** How many bytes of the map being downloaded are in so far. */
+    /** How many bytes of the map (or the photos) being downloaded are in so far. */
     val mapBytes: Long = 0,
     val waiting: Waiting? = null,
 ) {
-    enum class Step { Map, Trails, Pistes, Cycling, Queued }
+    enum class Step { Map, Trails, Pistes, Cycling, Satellite, Queued }
 
     enum class Waiting {
         /** No connection: it carries on by itself once there is one. */
@@ -39,13 +40,20 @@ data class DownloadOutcome(val done: Int, val failed: Int)
 
 /** Map tiles or trail details still to download. */
 internal val RegionState.isPending: Boolean
-    get() = map !is MapDownload.Ready || details.any { it.inProgress }
+    get() = map !is MapDownload.Ready || details.any { it.inProgress } || satellite?.inProgress == true
 
 /**
  * The map counts for most of an area: it's most of the bytes and of the time on a good day.
  * Each detail file counts for one part.
  */
 private const val MAP_PARTS = 4f
+
+/** The photos' share grows with their detail: the sharpest are several times the map. */
+private fun satelliteParts(detail: SatelliteDetail?): Float = when (detail) {
+    null, SatelliteDetail.Low -> 1f
+    SatelliteDetail.Medium -> 3f
+    SatelliteDetail.High -> 10f
+}
 
 /** How far along this area is, 0 to 1: the same parts as the whole batch's. */
 internal fun RegionState.progress(): Float {
@@ -55,7 +63,13 @@ internal fun RegionState.progress(): Float {
         is MapDownload.Ready -> 1f
     }
     val details = details.count { it == TrailsDownload.Ready || it == TrailsDownload.Failed }
-    return (map * MAP_PARTS + details) / (MAP_PARTS + this.details.size)
+    val photos = when (satellite) {
+        null, TrailsDownload.Missing, TrailsDownload.Waiting -> 0f
+        TrailsDownload.Ready, TrailsDownload.Failed -> 1f
+        else -> satelliteFraction.coerceIn(0f, 1f)
+    }
+    val photoParts = if (satellite != null) satelliteParts(satelliteDetail) else 0f
+    return (map * MAP_PARTS + details + photos * photoParts) / (MAP_PARTS + this.details.size + photoParts)
 }
 
 /**
@@ -74,11 +88,13 @@ fun downloadStatus(batch: Collection<RegionState>, online: Boolean, failed: Int 
             else -> s.extras.entries.firstOrNull { it.value == TrailsDownload.Downloading || it.value == TrailsDownload.Retrying }?.key
         }
     }
+    val photosActive = batch.firstOrNull { it.satellite == TrailsDownload.Downloading }
     val step = when {
         mapActive != null -> DownloadStatus.Step.Map
         detailActive == MapKind.Hiking -> DownloadStatus.Step.Trails
         detailActive == MapKind.Winter -> DownloadStatus.Step.Pistes
         detailActive == MapKind.Cycling -> DownloadStatus.Step.Cycling
+        photosActive != null -> DownloadStatus.Step.Satellite
         else -> DownloadStatus.Step.Queued
     }
     val waiting = when {
@@ -91,7 +107,7 @@ fun downloadStatus(batch: Collection<RegionState>, online: Boolean, failed: Int 
         done = done,
         fraction = fraction,
         step = step,
-        mapBytes = mapActive?.bytes ?: 0,
+        mapBytes = mapActive?.bytes ?: photosActive?.satelliteBytes ?: 0,
         waiting = waiting,
     )
 }

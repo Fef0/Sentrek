@@ -73,7 +73,7 @@
     <string name="regions_kind_hiking">Escursionismo</string>
     <string name="regions_kind_cycling">Bici</string>
     <string name="regions_kind_winter">Inverno</string>
-    <string name="regions_kinds_hint">Bici e Inverno aggiungono percorsi ciclabili e piste alla stessa mappa.</string>
+    <string name="regions_kinds_hint">Bici e Inverno aggiungono percorsi ciclabili e piste alla stessa mappa, Satellite aggiunge le foto del terreno.</string>
     <string name="regions_save">Salva (%d)</string>
     <string name="regions_cell_pistes">Piste…</string>
     <string name="regions_cell_cycling">Percorsi bici…</string>
@@ -114,4 +114,16 @@
     <string name="confirm_stop_downloads_title">Interrompere il download?</string>
     <string name="confirm_stop_downloads_text">Le zone non ancora finite vengono rimosse, mappa compresa. Quelle già sul telefono restano com’erano.</string>
     <string name="confirm_stop_downloads">Interrompi</string>
+    <string name="regions_satellite">Satellite</string>
+    <string name="regions_detail_label">Dettaglio foto</string>
+    <string name="regions_detail_low">Basso</string>
+    <string name="regions_detail_medium">Medio</string>
+    <string name="regions_detail_high">Alto</string>
+    <string name="regions_detail_hint">Foto in Italia: circa %d m per pixel.</string>
+    <string name="regions_cell_satellite">Foto satellitari…</string>
+    <string name="download_step_satellite">Foto satellitari: %s finora</string>
+    <plurals name="regions_satellite_failed">
+        <item quantity="one">A %d zona mancano alcune foto satellitari</item>
+        <item quantity="other">A %d zone mancano alcune foto satellitari</item>
+    </plurals>
 </resources>

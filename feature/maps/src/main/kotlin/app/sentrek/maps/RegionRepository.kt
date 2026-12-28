@@ -21,7 +21,11 @@ import app.sentrek.geo.overlay.NamedLines
 import app.sentrek.geo.overlay.OverlayPoiSource
 import app.sentrek.geo.overlay.OverlayPois
 import app.sentrek.map.MapEngine
+import app.sentrek.map.MapSatellite
 import app.sentrek.map.MapStyle
+import app.sentrek.map.MapTiles
+import app.sentrek.map.SatelliteCoverage
+import app.sentrek.map.SatelliteDetail
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,12 +37,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -48,11 +54,13 @@ import org.maplibre.android.offline.OfflineRegion
 import org.maplibre.android.offline.OfflineRegionError
 import org.maplibre.android.offline.OfflineRegionStatus
 import org.maplibre.android.offline.OfflineTilePyramidRegionDefinition
-import okhttp3.Request
-import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlin.math.roundToInt
 
 sealed interface MapDownload {
     data object Queued : MapDownload
@@ -75,6 +83,8 @@ enum class TrailsDownload {
  * [updatedAt]: when the map was last downloaded (epoch ms), once it's there.
  * [failedUpdates]: updates in a row that didn't make it (map or trails), until one does.
  * [extras]: the other maps asked for in this area ([MapKind.extras]), and their details.
+ * [satellite]: its satellite photos, null when not asked for; [satelliteFraction] of them are in.
+ * [satelliteDetail]: how sharp, where there is a choice (Italy).
  */
 data class RegionState(
     val cell: RegionCell,
@@ -83,12 +93,30 @@ data class RegionState(
     val updatedAt: Long? = null,
     val failedUpdates: Int = 0,
     val extras: Map<MapKind, TrailsDownload> = emptyMap(),
+    val satellite: TrailsDownload? = null,
+    val satelliteDetail: SatelliteDetail? = null,
+    val satelliteFraction: Float = 0f,
+    val satelliteBytes: Long = 0,
 ) {
     /** The hiking details, then each extra map's. */
     val details: List<TrailsDownload> get() = listOf(trails) + extras.values
 
+    /** The map and its details are on the phone; the photos may still be missing. */
+    val mapComplete: Boolean get() = map is MapDownload.Ready && details.all { it == TrailsDownload.Ready }
+
+    /** The photos of [detail] aren't the ones this area has, or is getting. */
+    fun photosDiffer(detail: SatelliteDetail?): Boolean =
+        if (satellite == null || detail == null) (satellite == null) != (detail == null) else satelliteDetail != null && satelliteDetail != detail
+
+    /** Getting the photos of [detail] means a download: none here yet, or less sharp ones. */
+    fun photosToDownload(detail: SatelliteDetail?): Boolean =
+        detail != null && (satellite == null || satelliteDetail.let { it != null && it < detail })
+
     /** Everything asked for is on the phone. */
-    val complete: Boolean get() = map is MapDownload.Ready && details.all { it == TrailsDownload.Ready }
+    val complete: Boolean get() = mapComplete && (satellite == null || satellite == TrailsDownload.Ready)
+
+    /** What the area takes on the phone, photos included. */
+    val bytes: Long get() = ((map as? MapDownload.Ready)?.bytes ?: 0L) + satelliteBytes
 
     /** Worth telling the user: the area keeps its old map, but may need a better connection. */
     val updateFailing: Boolean get() = failedUpdates >= FAILURES_TO_WARN
@@ -114,6 +142,8 @@ data class RegionState(
  *
  * Map regions download one at a time: OpenFreeMap's terms cap each download at 3,000 tiles
  * and 4 parallel requests. Trail overlays are also fetched one at a time (Overpass policy).
+ * Satellite photos, where asked for, are a second small region per cell, so they can be added
+ * and taken away without touching the map; these too download one at a time.
  * All MapLibre calls happen on the main thread, as the SDK requires.
  */
 @Singleton
@@ -122,7 +152,8 @@ class RegionRepository @Inject constructor(
     private val trailSource: TrailOverlaySource,
     private val connectivity: Connectivity,
 ) : OverlayPoiSource, OverlayLineSource, NamedLineSource, LabelledLineSource {
-    private val offline = OfflineManager.getInstance(context)
+    /** Not before [MapEngine.ready]: it opens the stored maps. */
+    private val offline by lazy { OfflineManager.getInstance(context) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val trailsDir = File(context.filesDir, "trails").apply {
         mkdirs()
@@ -137,9 +168,23 @@ class RegionRepository @Inject constructor(
     /** Areas being updated in this session whose outcome isn't counted yet. */
     private val updating = HashSet<RegionCell>()
 
+    /** Areas in [queue], or [active], for an update of the map they have rather than a first download. */
+    private val refreshing = HashSet<RegionCell>()
+    private val areaUpdate = AreaUpdate(context, connectivity)
+    private var refreshJob: Job? = null
+
     private val regions = HashMap<RegionCell, OfflineRegion>()
     private val queue = ArrayDeque<RegionCell>()
     private var active: RegionCell? = null
+
+    /** The same, for the satellite photos. */
+    private val satelliteRegions = HashMap<RegionCell, OfflineRegion>()
+
+    /** The photos an area had, kept until those of another detail ([satelliteRegions]) are all in. */
+    private val satelliteBefore = HashMap<RegionCell, OfflineRegion>()
+    private val satelliteQueue = ArrayDeque<RegionCell>()
+    private var satelliteActive: RegionCell? = null
+    private var satelliteWatchdog: Job? = null
 
     private val _state = MutableStateFlow<Map<RegionCell, RegionState>>(emptyMap())
     val state: StateFlow<Map<RegionCell, RegionState>> = _state.asStateFlow()
@@ -189,19 +234,23 @@ class RegionRepository @Inject constructor(
         // being downloaded is nudged (MapLibre can take long to notice the network is back).
         scope.launch {
             connectivity.online.drop(1).filter { it }.collect {
-                val failed = _state.value.values.filter { TrailsDownload.Failed in it.details }.map(RegionState::cell)
+                val failed = _state.value.values.filter { TrailsDownload.Failed in it.details || it.satellite == TrailsDownload.Failed }.map(RegionState::cell)
                 if (failed.isNotEmpty()) retryTrails(failed)
-                active?.let { regions[it] }?.let(::restart)
+                active?.takeIf { it !in refreshing }?.let { regions[it] }?.let(::restart)
+                satelliteActive?.let { satelliteRegions[it] }?.let(::restart)
                 if (_state.value.values.any { it.isPending }) ensureService()
             }
         }
-        offline.listOfflineRegions(object : OfflineManager.ListOfflineRegionsCallback {
-            override fun onList(offlineRegions: Array<OfflineRegion>?) = restore(offlineRegions.orEmpty())
-            override fun onError(error: String) {
-                Log.e(TAG, "Cannot list offline regions: $error")
-                _listed.value = true
-            }
-        })
+        scope.launch {
+            MapEngine.ready.first { it }
+            offline.listOfflineRegions(object : OfflineManager.ListOfflineRegionsCallback {
+                override fun onList(offlineRegions: Array<OfflineRegion>?) = restore(offlineRegions.orEmpty())
+                override fun onError(error: String) {
+                    Log.e(TAG, "Cannot list offline regions: $error")
+                    _listed.value = true
+                }
+            })
+        }
     }
 
     /** The batch and its [status], from the areas' states; its [outcome] once it's over. */
@@ -247,7 +296,8 @@ class RegionRepository @Inject constructor(
     /**
      * Stops everything downloading. Areas not on the phone yet are removed: half an area is no
      * use offline. Areas being updated keep the map and details they had (the map's tiles are
-     * all still there), and pistes or cycle routes being added are dropped. Nothing of it
+     * all still there), and pistes, cycle routes or photos being added are dropped; photos changing
+     * detail go back to those they were. Nothing of it
      * starts again by itself, not even at the next start.
      */
     fun stop() {
@@ -264,20 +314,25 @@ class RegionRepository @Inject constructor(
                 updating -= cell
                 if (state.map !is MapDownload.Ready) {
                     queue.remove(cell)
-                    if (active == cell) {
-                        regions[cell]?.let {
-                            it.setObserver(null)
-                            it.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                    if (cell in refreshing) {
+                        endRefresh(cell)
+                    } else {
+                        if (active == cell) {
+                            regions[cell]?.let {
+                                it.setObserver(null)
+                                it.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                            }
+                            watchdog?.cancel()
+                            active = null
                         }
-                        watchdog?.cancel()
-                        active = null
+                        runCatching { stoppedFile(cell).writeText("") }
                     }
-                    runCatching { stoppedFile(cell).writeText("") }
                     updateMap(cell, MapDownload.Ready(bytesBefore.remove(cell) ?: 0L))
                 }
                 if (state.trails.inProgress) {
                     updateTrails(cell, if (trailFile(cell).exists()) TrailsDownload.Ready else TrailsDownload.Failed)
                 }
+                if (state.satellite?.inProgress == true) stopSatellite(cell)
                 for ((kind, s) in state.extras) {
                     if (!s.inProgress) continue
                     if (extraFile(cell, kind).exists()) updateExtra(cell, kind, TrailsDownload.Ready) else dropExtra(cell, kind)
@@ -303,6 +358,22 @@ class RegionRepository @Inject constructor(
         get() = readKinds(lastExtrasFile)
         set(value) = writeKinds(lastExtrasFile, value)
     private val lastExtrasFile = File(context.filesDir, "regions-extras")
+
+    /** Whether the last download took the satellite photos too, offered again for the next one. */
+    var lastSatellite: Boolean
+        get() = lastSatelliteFile.exists()
+        set(value) {
+            runCatching { if (value) lastSatelliteFile.writeText("") else lastSatelliteFile.delete() }
+        }
+    private val lastSatelliteFile = File(context.filesDir, "regions-satellite")
+
+    /** The detail last picked for the photos. */
+    var lastSatelliteDetail: SatelliteDetail
+        get() = runCatching { SatelliteDetail.valueOf(lastDetailFile.readText()) }.getOrDefault(SatelliteDetail.Medium)
+        set(value) {
+            runCatching { lastDetailFile.writeText(value.name) }
+        }
+    private val lastDetailFile = File(context.filesDir, "regions-satellite-detail")
 
     /** Hiking points of the downloaded areas in [box], e.g. for the places along a route. */
     override suspend fun pois(box: BoundingBox): List<OverlayPoi> = withContext(Dispatchers.IO) {
@@ -351,11 +422,13 @@ class RegionRepository @Inject constructor(
         )
     }
 
-    /** Downloads [cells]: the map, the hiking details, and those of [extras]. */
-    fun download(cells: Collection<RegionCell>, extras: Set<MapKind> = emptySet()) {
+    /** Downloads [cells]: the map, the hiking details, those of [extras], and the photos of [satellite] detail, if any. */
+    fun download(cells: Collection<RegionCell>, extras: Set<MapKind> = emptySet(), satellite: SatelliteDetail? = null) {
         for (cell in cells) {
             if (cell in regions || cell in _state.value) {
                 addExtras(cell, extras)
+                // Sharper photos are added, never taken away.
+                if (_state.value[cell]?.photosToDownload(satellite) == true) setSatellite(cell, satellite)
                 continue
             }
             writeKinds(wantedFile(cell), extras)
@@ -382,15 +455,16 @@ class RegionRepository @Inject constructor(
             })
             if (!trailFile(cell).exists()) fetchTrails(cell)
             for (kind in extras) if (!extraFile(cell, kind).exists()) fetchExtra(cell, kind)
+            setSatellite(cell, satellite)
         }
         ensureService()
     }
 
     /**
-     * The extra maps of [cells], already downloaded, become [extras]: the missing ones are
-     * downloaded, the others deleted.
+     * The extra maps of [cells], already downloaded, become [extras], with the photos of
+     * [satellite] detail or none: what is missing is downloaded, the rest deleted.
      */
-    fun setExtras(cells: Collection<RegionCell>, extras: Set<MapKind>) {
+    fun setExtras(cells: Collection<RegionCell>, extras: Set<MapKind>, satellite: SatelliteDetail?) {
         for (cell in cells) {
             val state = _state.value[cell] ?: continue
             for (kind in state.extras.keys - extras) {
@@ -399,6 +473,7 @@ class RegionRepository @Inject constructor(
             }
             writeKinds(wantedFile(cell), extras)
             addExtras(cell, extras)
+            setSatellite(cell, satellite)
         }
         ensureService()
     }
@@ -412,10 +487,8 @@ class RegionRepository @Inject constructor(
     }
 
     /**
-     * Brings [cells] up to date: today's map and trails. Nothing is lost if it fails: the map's
-     * tiles are only marked stale, then fetched again one by one (the old one stays usable
-     * until its replacement is in, and an unchanged tile costs a "not modified"); the trails
-     * in use stay until the new ones are in.
+     * Brings [cells] up to date: today's map and trails. Nothing is lost if it fails: both stay
+     * as they are until the new ones are all in ([AreaUpdate]).
      *
      * What is already current isn't downloaded again: one small request tells which version
      * of the map OpenFreeMap serves, and the details (trails, pistes…) are kept when less than
@@ -432,7 +505,6 @@ class RegionRepository @Inject constructor(
             var upToDate = 0
             for (cell in ready) {
                 val state = _state.value[cell] ?: continue
-                val region = regions[cell] ?: continue
                 val mapCurrent = current != null && current == savedVersion(cell)
                 val trailsCurrent = state.trails == TrailsDownload.Ready && detailsCurrent(cell, MapKind.Hiking, trailFile(cell), now)
                 val oldExtras = state.extras.filter { (kind, s) ->
@@ -448,18 +520,7 @@ class RegionRepository @Inject constructor(
                 updating += cell
                 if (!mapCurrent) {
                     (state.map as? MapDownload.Ready)?.let { bytesBefore[cell] = it.bytes }
-                    stoppedFile(cell).delete()
-                    region.invalidate(object : OfflineRegion.OfflineRegionInvalidateCallback {
-                        override fun onInvalidate() {
-                            queue.addLast(cell)
-                            pump()
-                        }
-
-                        override fun onError(error: String) {
-                            Log.e(TAG, "Cannot update region ${cell.id}: $error")
-                            failUpdate(cell)
-                        }
-                    })
+                    refresh(cell)
                 }
                 if (!trailsCurrent) fetchTrails(cell)
                 for (kind in oldExtras) fetchExtra(cell, kind)
@@ -498,6 +559,7 @@ class RegionRepository @Inject constructor(
         for (cell in cells) {
             for (kind in MapKind.entries) checkedFile(cell, kind).delete()
             queue.remove(cell)
+            dropSatellite(cell)
             trailFile(cell).delete()
             for (kind in MapKind.extras) extraFile(cell, kind).delete()
             wantedFile(cell).delete()
@@ -509,6 +571,7 @@ class RegionRepository @Inject constructor(
             for (kind in MapKind.entries) detailJobs.remove(cell to kind)?.cancel()
             bytesBefore -= cell
             updating -= cell
+            endRefresh(cell)
             val region = regions.remove(cell)
             if (active == cell) {
                 region?.setDownloadState(OfflineRegion.STATE_INACTIVE)
@@ -537,16 +600,22 @@ class RegionRepository @Inject constructor(
 
     /**
      * About how many bytes downloading [cells] takes, map and trail details, learning the
-     * size of a tile from the areas already downloaded.
+     * size of a tile from the areas already downloaded; plus the photos of [satellite], in [detail]:
+     * only the levels missing, for an area with less sharp ones.
      */
-    fun estimatedBytes(cells: Collection<RegionCell>): Long {
+    fun estimatedBytes(cells: Collection<RegionCell>, satellite: Collection<RegionCell>, detail: SatelliteDetail): Long {
+        val photoTiles = satellite.sumOf { cell ->
+            val had = _state.value[cell]?.takeIf { it.satellite != null }?.satelliteDetail
+            cell.tileCount(0, SatelliteCoverage.offlineZoom(cell.bbox, detail)) - (had?.let { cell.tileCount(0, it.zoom) } ?: 0L)
+        }
+        val photos = (photoTiles.coerceAtLeast(0) * DownloadSize.SATELLITE_BYTES_PER_TILE).toLong()
         val known = _state.value.values.mapNotNull { s -> (s.map as? MapDownload.Ready)?.bytes?.takeIf { it > 0 }?.let { it to s.cell.tileCount() } }
         return DownloadSize.estimate(
             newTiles = cells.sumOf { it.tileCount() },
             areas = cells.size,
             knownBytes = known.sumOf { it.first },
             knownTiles = known.sumOf { it.second },
-        )
+        ) + photos
     }
 
     /** Space left for downloads. */
@@ -557,11 +626,13 @@ class RegionRepository @Inject constructor(
             val state = _state.value[cell] ?: continue
             if (state.trails == TrailsDownload.Failed) fetchTrails(cell)
             for ((kind, s) in state.extras) if (s == TrailsDownload.Failed) fetchExtra(cell, kind)
+            if (state.satellite == TrailsDownload.Failed) fetchSatellite(cell)
         }
     }
 
     private fun restore(saved: Array<out OfflineRegion>) {
-        for (region in saved) {
+        val (photos, maps) = saved.partition { String(it.metadata).startsWith(SATELLITE_PREFIX) }
+        for (region in maps) {
             val cell = RegionCell.parse(String(region.metadata))
             if (cell == null) {
                 region.delete(object : OfflineRegion.OfflineRegionDeleteCallback {
@@ -587,7 +658,15 @@ class RegionRepository @Inject constructor(
                         // Areas from before dates were kept count from now.
                         val date = downloadedAt(cell) ?: stamp(cell)
                         updateMap(cell, MapDownload.Ready(status!!.completedResourceSize), date)
-                        settleUpdate(cell)
+                        if (refreshFile(cell).exists()) {
+                            // The app was closed during an update: it carries on from there.
+                            updating += cell
+                            bytesBefore[cell] = status.completedResourceSize
+                            refresh(cell)
+                            ensureService()
+                        } else {
+                            settleUpdate(cell)
+                        }
                     } else {
                         if (downloadedAt(cell) == null) runCatching { newFile(cell).writeText("") }
                         // Interrupted last time (app killed): resume.
@@ -607,6 +686,7 @@ class RegionRepository @Inject constructor(
                 }
             })
         }
+        photos.groupBy { String(it.metadata) }.values.forEach(::restoreSatellite)
         _listed.value = true
     }
 
@@ -616,6 +696,7 @@ class RegionRepository @Inject constructor(
         val cell = queue.removeFirstOrNull() ?: return
         val region = regions[cell] ?: return pump()
         active = cell
+        if (cell in refreshing) return startRefresh(cell, region)
         // The version MapLibre is about to download, for the next update to compare with.
         val version = scope.async { tileVersion() }
         var lastProgress = SystemClock.elapsedRealtime()
@@ -683,10 +764,321 @@ class RegionRepository @Inject constructor(
         region.setDownloadState(OfflineRegion.STATE_ACTIVE)
     }
 
+    /** Queues an update of the map [cell] has. */
+    private fun refresh(cell: RegionCell) {
+        if (!refreshing.add(cell)) return
+        runCatching { refreshFile(cell).writeText("") }
+        updateMap(cell, MapDownload.Queued)
+        queue.addLast(cell)
+        pump()
+    }
+
+    private fun startRefresh(cell: RegionCell, region: OfflineRegion) {
+        updateMap(cell, MapDownload.Downloading(0f))
+        refreshJob = scope.launch {
+            val before = bytesBefore[cell] ?: 0L
+            try {
+                connectivity.online.first { it }
+                val version = tileVersion()
+                    ?: run { delay(VERSION_RETRY_MS); tileVersion() }
+                    ?: throw IOException("Cannot tell the map version")
+                var shownPercent = -1
+                val prepared = areaUpdate.prepare(cell, region.id, version) { fraction, bytes ->
+                    val percent = (fraction * 100).toInt()
+                    if (percent != shownPercent) {
+                        shownPercent = percent
+                        withContext(Dispatchers.Main.immediate) { updateMap(cell, MapDownload.Downloading(fraction, bytes)) }
+                    }
+                }
+                if (prepared.changed > 0) merge(prepared.file)
+                val size = sizeOf(region) ?: before
+                Log.i(TAG, "Region ${cell.id} updated, ${prepared.changed} tiles")
+                saveVersion(cell, version)
+                endRefresh(cell, cancel = false)
+                bytesBefore -= cell
+                updateMap(cell, MapDownload.Ready(size), stamp(cell))
+                settleUpdate(cell)
+            } catch (e: CancellationException) {
+                throw e // Stopped or deleted: stop() and delete() have seen to it.
+            } catch (e: Exception) {
+                Log.w(TAG, "Region ${cell.id} not updated", e)
+                endRefresh(cell, cancel = false)
+                bytesBefore -= cell
+                updateMap(cell, MapDownload.Ready(before))
+                failedInBatch += cell
+                failUpdate(cell)
+            }
+            pump()
+        }
+    }
+
+    /** [cell]'s update is over or given up; the map it has stays. */
+    private fun endRefresh(cell: RegionCell, cancel: Boolean = true) {
+        refreshFile(cell).delete()
+        if (!refreshing.remove(cell)) return
+        if (active == cell) {
+            if (cancel) refreshJob?.cancel()
+            refreshJob = null
+            active = null
+        }
+        areaUpdate.discard(cell)
+    }
+
+    /** MapLibre takes the prepared tiles in one transaction: all of them, or none. */
+    private suspend fun merge(file: File) = suspendCancellableCoroutine { done ->
+        offline.mergeOfflineRegions(file.path, object : OfflineManager.MergeOfflineRegionsCallback {
+            override fun onMerge(offlineRegions: Array<OfflineRegion>?) = done.resume(Unit)
+            override fun onError(error: String) = done.resumeWithException(IOException("Cannot merge: $error"))
+        })
+    }
+
+    private suspend fun sizeOf(region: OfflineRegion): Long? = suspendCancellableCoroutine { done ->
+        region.getStatus(object : OfflineRegion.OfflineRegionStatusCallback {
+            override fun onStatus(status: OfflineRegionStatus?) = done.resume(status?.completedResourceSize)
+            override fun onError(error: String?) = done.resume(null)
+        })
+    }
+
+    /** Marks an update under way, to carry on with if the app is closed. */
+    private fun refreshFile(cell: RegionCell) = File(datesDir, cell.id + ".refresh")
+
     /** Starts [region]'s download again, from where it got to. */
     private fun restart(region: OfflineRegion) {
         region.setDownloadState(OfflineRegion.STATE_INACTIVE)
         region.setDownloadState(OfflineRegion.STATE_ACTIVE)
+    }
+
+    private fun updateSatellite(cell: RegionCell, change: (RegionState) -> RegionState) =
+        _state.update { all -> all[cell]?.let { all + (cell to change(it)) } ?: all }
+
+    /**
+     * [cell] gets the photos of [detail], or none. Photos of another detail are a region of
+     * their own: the tiles both have aren't downloaded again, and the old photos go once the
+     * new ones are all in.
+     */
+    private fun setSatellite(cell: RegionCell, detail: SatelliteDetail?) {
+        val state = _state.value[cell] ?: return
+        if (!state.photosDiffer(detail)) return
+        if (detail == null) return dropSatellite(cell)
+        if (state.satellite != null) {
+            val before = satelliteBefore[cell]
+            if (before != null && detailOf(cell, before) == detail) return stopSatellite(cell)
+            releaseSatellite(cell)
+            satelliteRegions.remove(cell)?.let {
+                if (state.satellite == TrailsDownload.Ready) satelliteBefore[cell] = it else deleteRegion(it)
+            }
+        }
+        updateSatellite(cell) {
+            it.copy(satelliteDetail = detail.takeIf { SatelliteCoverage.inItaly(cell.bbox) }, satelliteFraction = 0f)
+        }
+        fetchSatellite(cell)
+    }
+
+    /** The detail [region]'s photos of [cell] were downloaded in; null where there's no choice. */
+    private fun detailOf(cell: RegionCell, region: OfflineRegion): SatelliteDetail? =
+        if (SatelliteCoverage.inItaly(cell.bbox)) SatelliteDetail.ofZoom(region.definition.maxZoom.roundToInt() + 1) else null
+
+    /** Photos still downloading are given up: back to those [cell] had before, if any. */
+    private fun stopSatellite(cell: RegionCell) {
+        val before = satelliteBefore.remove(cell) ?: return dropSatellite(cell)
+        releaseSatellite(cell)
+        satelliteRegions.remove(cell)?.let(::deleteRegion)
+        satelliteRegions[cell] = before
+        updateSatellite(cell) { it.copy(satellite = TrailsDownload.Ready, satelliteDetail = detailOf(cell, before), satelliteFraction = 0f) }
+        before.getStatus(object : OfflineRegion.OfflineRegionStatusCallback {
+            override fun onStatus(status: OfflineRegionStatus?) {
+                if (status == null || satelliteRegions[cell] != before) return
+                updateSatellite(cell) { it.copy(satelliteBytes = status.completedResourceSize) }
+            }
+
+            override fun onError(error: String?) = Unit
+        })
+        pumpSatellite()
+    }
+
+    /** All of [cell]'s photos are in: those it had in another detail go. */
+    private fun settleSatellite(cell: RegionCell, bytes: Long) {
+        updateSatellite(cell) { it.copy(satellite = TrailsDownload.Ready, satelliteBytes = bytes) }
+        satelliteBefore.remove(cell)?.let(::deleteRegion)
+    }
+
+    /** Queues [cell]'s photos, made a region first if they have none. */
+    private fun fetchSatellite(cell: RegionCell) {
+        updateSatellite(cell) { it.copy(satellite = TrailsDownload.Waiting) }
+        if (cell in satelliteRegions) {
+            satelliteQueue.addLast(cell)
+            pumpSatellite()
+            return
+        }
+        val detail = _state.value[cell]?.satelliteDetail
+        val definition = OfflineTilePyramidRegionDefinition(
+            MapSatellite.OFFLINE_STYLE,
+            cell.bbox.let { LatLngBounds.from(it.north, it.east, it.south, it.west) },
+            0.0,
+            // MapLibre's levels are for 512 px tiles: these, of 256, are one deeper.
+            SatelliteCoverage.offlineZoom(cell.bbox, detail ?: SatelliteDetail.Medium) - 1.0,
+            context.resources.displayMetrics.density,
+        )
+        offline.createOfflineRegion(definition, (SATELLITE_PREFIX + cell.id).toByteArray(), object : OfflineManager.CreateOfflineRegionCallback {
+            override fun onCreate(offlineRegion: OfflineRegion) {
+                // Deleted, no longer wanted, or wanted in another detail meanwhile.
+                val state = _state.value[cell]
+                if (state?.satellite == null || state.satelliteDetail != detail || cell in satelliteRegions) return deleteRegion(offlineRegion)
+                satelliteRegions[cell] = offlineRegion
+                satelliteQueue.addLast(cell)
+                pumpSatellite()
+            }
+
+            override fun onError(error: String) {
+                Log.e(TAG, "Cannot create photos of ${cell.id}: $error")
+                failSatellite(cell)
+            }
+        })
+    }
+
+    /**
+     * One area's photos found at start: ready, or carried on from where they were. Two of them
+     * when the app was closed while their detail changed: the newer is the one wanted.
+     */
+    private fun restoreSatellite(found: List<OfflineRegion>) {
+        val region = found.maxBy { it.id }
+        val cell = RegionCell.parse(String(region.metadata).removePrefix(SATELLITE_PREFIX))
+        if (cell == null || cell !in _state.value) return found.forEach(::deleteRegion)
+        satelliteRegions[cell] = region
+        val older = (found - region).sortedByDescending { it.id }
+        older.firstOrNull()?.let { satelliteBefore[cell] = it }
+        older.drop(1).forEach(::deleteRegion)
+        // Not in progress until checked: nothing may be left to download.
+        updateSatellite(cell) { it.copy(satellite = TrailsDownload.Missing, satelliteDetail = detailOf(cell, region)) }
+        fun carryOn() {
+            // Deleted, or changed, while it was checked.
+            if (satelliteRegions[cell] != region) return
+            fetchSatellite(cell)
+            ensureService()
+        }
+        region.getStatus(object : OfflineRegion.OfflineRegionStatusCallback {
+            override fun onStatus(status: OfflineRegionStatus?) {
+                if (status?.isComplete != true) return carryOn()
+                if (satelliteRegions[cell] != region) return
+                settleSatellite(cell, status.completedResourceSize)
+            }
+
+            override fun onError(error: String?) {
+                Log.e(TAG, "Status of photos of ${cell.id}: $error")
+                carryOn()
+            }
+        })
+    }
+
+    /** Starts the next queued photos when none are downloading. */
+    private fun pumpSatellite() {
+        if (satelliteActive != null) return
+        val cell = satelliteQueue.removeFirstOrNull() ?: return
+        val region = satelliteRegions[cell] ?: return pumpSatellite()
+        satelliteActive = cell
+        var lastProgress = SystemClock.elapsedRealtime()
+        var lastCount = -1L
+        var stalls = 0
+        // As for the map: started again when nothing comes in. After a few times it's left
+        // there with a Retry, so a server that is down doesn't keep the phone awake.
+        satelliteWatchdog?.cancel()
+        satelliteWatchdog = scope.launch {
+            while (isActive) {
+                delay(STALL_CHECK_MS)
+                if (satelliteActive != cell) break
+                if (!connectivity.online.value) {
+                    lastProgress = SystemClock.elapsedRealtime()
+                } else if (SystemClock.elapsedRealtime() - lastProgress > STALL_MS) {
+                    if (++stalls >= SATELLITE_STALLS) {
+                        failSatellite(cell)
+                        break
+                    }
+                    Log.w(TAG, "Photos of ${cell.id} stalled, restarting")
+                    restart(region)
+                    lastProgress = SystemClock.elapsedRealtime()
+                }
+            }
+        }
+        region.setObserver(object : OfflineRegion.OfflineRegionObserver {
+            private var shownPercent = -1
+
+            override fun onStatusChanged(status: OfflineRegionStatus) {
+                if (satelliteActive != cell) return
+                if (status.completedResourceCount > lastCount) {
+                    // The first count is what was there already, not something coming in.
+                    if (lastCount >= 0) stalls = 0
+                    lastCount = status.completedResourceCount
+                    lastProgress = SystemClock.elapsedRealtime()
+                }
+                if (status.isComplete) {
+                    releaseSatellite(cell)
+                    settleSatellite(cell, status.completedResourceSize)
+                    pumpSatellite()
+                    return
+                }
+                val required = status.requiredResourceCount.coerceAtLeast(1)
+                val percent = (status.completedResourceCount * 100 / required).toInt()
+                if (percent == shownPercent) return
+                shownPercent = percent
+                updateSatellite(cell) {
+                    it.copy(
+                        satellite = TrailsDownload.Downloading,
+                        satelliteFraction = status.completedResourceCount.toFloat() / required,
+                        satelliteBytes = status.completedResourceSize,
+                    )
+                }
+            }
+
+            // MapLibre asks again by itself, waiting longer each time.
+            override fun onError(error: OfflineRegionError) {
+                Log.w(TAG, "Photos of ${cell.id}: ${error.reason} ${error.message}")
+            }
+
+            override fun mapboxTileCountLimitExceeded(limit: Long) {
+                Log.e(TAG, "Photos of ${cell.id} need more than $limit tiles")
+            }
+        })
+        updateSatellite(cell) { it.copy(satellite = TrailsDownload.Downloading) }
+        region.setDownloadState(OfflineRegion.STATE_ACTIVE)
+    }
+
+    /** [cell]'s photos are no longer waiting or downloading, if they were. */
+    private fun releaseSatellite(cell: RegionCell) {
+        satelliteQueue.remove(cell)
+        if (satelliteActive != cell) return
+        satelliteWatchdog?.cancel()
+        satelliteRegions[cell]?.let {
+            it.setObserver(null)
+            it.setDownloadState(OfflineRegion.STATE_INACTIVE)
+        }
+        satelliteActive = null
+    }
+
+    /** The area stays, without its photos: they can be tried again, from where they were. */
+    private fun failSatellite(cell: RegionCell) {
+        releaseSatellite(cell)
+        failedInBatch += cell
+        updateSatellite(cell) { it.copy(satellite = TrailsDownload.Failed) }
+        pumpSatellite()
+    }
+
+    /** Takes [cell]'s photos away; the map stays. */
+    private fun dropSatellite(cell: RegionCell) {
+        if (_state.value[cell]?.satellite == null) return
+        releaseSatellite(cell)
+        updateSatellite(cell) { it.copy(satellite = null, satelliteDetail = null, satelliteFraction = 0f, satelliteBytes = 0) }
+        satelliteRegions.remove(cell)?.let(::deleteRegion)
+        satelliteBefore.remove(cell)?.let(::deleteRegion)
+        pumpSatellite()
+    }
+
+    private fun deleteRegion(region: OfflineRegion) {
+        region.delete(object : OfflineRegion.OfflineRegionDeleteCallback {
+            override fun onDelete() = offline.clearAmbientCache(null) // As in delete().
+            override fun onError(error: String) {
+                Log.e(TAG, "Cannot delete photos: $error")
+            }
+        })
     }
 
     private fun fetchTrails(cell: RegionCell) {
@@ -819,17 +1211,10 @@ class RegionRepository @Inject constructor(
     }
 
     /**
-     * The map version served now, from the map's TileJSON (about 20 KB): its tile address
-     * changes with each new build of the map. Null when it can't be told (no network).
+     * The map version served now (about 20 KB to ask): its tile address changes with each new
+     * build of the map. Null when it can't be told (no network).
      */
-    private suspend fun tileVersion(): String? = withContext(Dispatchers.IO) {
-        runCatching {
-            MapEngine.httpClient.newCall(Request.Builder().url(TILEJSON_URL).build()).execute().use { response ->
-                if (!response.isSuccessful) return@use null
-                JSONObject(response.body!!.string()).getJSONArray("tiles").getString(0)
-            }
-        }.onFailure { Log.w(TAG, "Cannot tell the map version", it) }.getOrNull()
-    }
+    private suspend fun tileVersion(): String? = withContext(Dispatchers.IO) { MapTiles.currentAddress() }
 
     private fun failuresFile(cell: RegionCell) = File(datesDir, cell.id + ".failed")
 
@@ -850,7 +1235,8 @@ class RegionRepository @Inject constructor(
     /** Map and trails both new: whatever failed before is over. */
     private fun settleUpdate(cell: RegionCell) {
         val state = _state.value[cell] ?: return
-        if (!state.complete) return
+        // The photos aside: an area is kept without them.
+        if (!state.mapComplete) return
         newFile(cell).delete() // Whole at last: from now on it's kept whatever happens.
         updating -= cell
         if (state.failedUpdates > 0 || failuresFile(cell).exists()) forgetFailedUpdates(listOf(cell))
@@ -868,9 +1254,6 @@ class RegionRepository @Inject constructor(
         /** The same, for the extra maps' files ("<cell>.ski.x2.geojson"; x2: no empty tags). */
         const val EXTRA_SUFFIX = ".x2.geojson"
 
-        /** The vector source of the hiking style (assets/styles/hiking.json). */
-        const val TILEJSON_URL = "https://tiles.openfreemap.org/planet"
-
         /** Trail details younger than this aren't fetched again: Overpass is shared. */
         const val TRAILS_FRESH_MS = 7L * 24 * 60 * 60 * 1000
 
@@ -880,8 +1263,17 @@ class RegionRepository @Inject constructor(
         /** Overpass's data can be a few minutes behind OpenStreetMap: ask from a little earlier. */
         const val CHANGES_SLACK_MS = 60L * 60 * 1000
 
+        /** The connection may be just back: the server is asked a second time. */
+        const val VERSION_RETRY_MS = 5_000L
+
         /** No tile for this long, though online: the map download is started again. */
         const val STALL_MS = 90_000L
         const val STALL_CHECK_MS = 15_000L
+
+        /** The photos are given up on (with a Retry) after this many stalls in a row. */
+        const val SATELLITE_STALLS = 4
+
+        /** Marks the region of a cell's photos: "sat:c270_383". */
+        const val SATELLITE_PREFIX = "sat:"
     }
 }

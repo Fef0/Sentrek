@@ -115,6 +115,7 @@ import app.sentrek.map.MapContours
 import app.sentrek.map.MapSlopes
 import app.sentrek.map.MapHeights
 import app.sentrek.map.MapOverlays
+import app.sentrek.map.MapSatellite
 import app.sentrek.map.MapStyle
 import app.sentrek.map.GoToLayer
 import app.sentrek.map.ProfileCursorLayer
@@ -738,11 +739,13 @@ fun MapScreen(
                 // Top left, under any panel. It stays when the other controls fade out.
                 // The height here, small, beside the scale bar: shown with the other controls hidden too.
                 if (showScaleBar || altimeterOn) {
+                    // The satellite photos are dark: light text, as on the night map.
+                    val lightInk = LocalNightMap.current || viewModel.showSatellite.collectAsStateWithLifecycle().value
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        if (showScaleBar) ScaleBar(metersPerPx, night = LocalNightMap.current)
+                        if (showScaleBar) ScaleBar(metersPerPx, night = lightInk)
                         if (altimeterOn) {
                             val altitude by remember { viewModel.altitude() }.collectAsStateWithLifecycle(initialValue = null)
-                            altitude?.let { Altimeter(it, night = LocalNightMap.current) }
+                            altitude?.let { Altimeter(it, night = lightInk) }
                         }
                     }
                 }
@@ -1005,6 +1008,7 @@ fun MapScreen(
                 .align(Alignment.BottomStart)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
                 .padding(start = TouchTarget + 24.dp, end = TouchTarget + 24.dp, bottom = barHeight + 12.dp),
+            extra = if (viewModel.showSatellite.collectAsStateWithLifecycle().value) MapSatellite.CREDIT else null,
         )
 
         Box(
@@ -1299,6 +1303,8 @@ fun MapScreen(
         MapLayersSheet(
             kind = mapKind,
             onKind = viewModel::setMapKind,
+            satellite = viewModel.showSatellite.collectAsStateWithLifecycle().value,
+            onSatellite = viewModel::setShowSatellite,
             layers = MapLayers(showDifficulty, contours, hillshade, slopes, points, grid),
             onDifficulty = viewModel::setShowDifficulty,
             onContours = viewModel::setShowContours,
@@ -1677,13 +1683,14 @@ private fun MapLayerEffects(
 
     // The coordinate grid: made for the area on screen, again when the map moves past it.
     val grid by viewModel.coordinateGrid.collectAsStateWithLifecycle()
+    val showSatellite by viewModel.showSatellite.collectAsStateWithLifecycle()
     val density = LocalDensity.current.density
-    DisposableEffect(map, style, grid, night) {
+    DisposableEffect(map, style, grid, night, showSatellite) {
         val m = map
         val s = style
         if (m == null || s == null) return@DisposableEffect onDispose {}
         // Numbers below the scale bar and the map button, and clear of the screen's left edge.
-        val sync = { GridLayer.sync(s, m, grid, night, topPx = GRID_NUMBERS_TOP_DP * density, leftPx = GRID_NUMBERS_LEFT_DP * density) }
+        val sync = { GridLayer.sync(s, m, grid, night || showSatellite, topPx = GRID_NUMBERS_TOP_DP * density, leftPx = GRID_NUMBERS_LEFT_DP * density) }
         sync()
         if (grid == CoordinateGrid.Kind.Off) return@DisposableEffect onDispose {}
         val onIdle = MapLibreMap.OnCameraIdleListener { if (s.isFullyLoaded) sync() }
@@ -1695,8 +1702,11 @@ private fun MapLayerEffects(
     val elevationUnit = viewModel.units.collectAsStateWithLifecycle().value.elevation
     val nightMap = LocalNightMap.current
     val terrainRetries by viewModel.terrainRetries.collectAsStateWithLifecycle()
-    LaunchedEffect(style, contourTerrain, elevationUnit, terrainRetries) {
-        style?.let { MapContours.sync(it, contourTerrain, elevationUnit, nightMap) }
+    LaunchedEffect(style, showSatellite) {
+        style?.let { MapSatellite.sync(it, showSatellite, nightMap) }
+    }
+    LaunchedEffect(style, contourTerrain, elevationUnit, terrainRetries, showSatellite) {
+        style?.let { MapContours.sync(it, contourTerrain, elevationUnit, nightMap, showSatellite) }
     }
     LaunchedEffect(style, slopeTerrain, terrainRetries) {
         style?.let { MapSlopes.sync(it, slopeTerrain, nightMap) }
@@ -1705,8 +1715,9 @@ private fun MapLayerEffects(
         style?.let { MapHeights.apply(it, elevationUnit) }
     }
     val showHillshade by viewModel.showHillshade.collectAsStateWithLifecycle()
-    LaunchedEffect(style, showHillshade) {
-        style?.let { MapContours.showRelief(it, showHillshade) }
+    LaunchedEffect(style, showHillshade, showSatellite) {
+        // The photos have their own shadows.
+        style?.let { MapContours.showRelief(it, showHillshade && !showSatellite) }
     }
 
     val showTrackArrows by viewModel.showTrackArrows.collectAsStateWithLifecycle()

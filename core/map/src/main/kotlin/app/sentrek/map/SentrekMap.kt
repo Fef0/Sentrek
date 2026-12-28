@@ -3,18 +3,36 @@ package app.sentrek.map
 import android.annotation.SuppressLint
 import android.graphics.Color
 import android.view.MotionEvent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.sentrek.core.map.R
+import kotlinx.coroutines.delay
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
@@ -34,6 +52,9 @@ val LocalMapMaxFps = staticCompositionLocalOf { 0 }
 /** Smart frame rate with nothing touching the map: label fades and the follow camera stay smooth enough. */
 private const val IDLE_FPS = 30
 
+/** Preparing the stored maps is said only when it takes longer than this. */
+private const val PREPARING_AFTER_MS = 700L
+
 /** How long the map stays at full speed after the last touch or move: a fling ends within it. */
 private const val IDLE_AFTER_MS = 1_500L
 
@@ -51,6 +72,8 @@ fun SentrekMap(
     onMapReady: (MapLibreMap, Style) -> Unit = { _, _ -> },
     onTouch: ((MotionEvent) -> Boolean)? = null,
 ) {
+    val ready by MapEngine.ready.collectAsStateWithLifecycle()
+    if (!ready) return MapPreparing(night, modifier)
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val currentOnMapReady = rememberUpdatedState(onMapReady)
@@ -116,6 +139,25 @@ fun SentrekMap(
 
     key(mapView) {
         AndroidView(factory = { mapView }, modifier = modifier)
+    }
+}
+
+/** In place of the map while [MapEngine.ready] is false: once, and mostly too short to read. */
+@Composable
+private fun MapPreparing(night: Boolean, modifier: Modifier) {
+    var show by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(PREPARING_AFTER_MS)
+        show = true
+    }
+    Box(modifier.background(if (night) ComposeColor.Black else ComposeColor.White), contentAlignment = Alignment.Center) {
+        if (show) {
+            BasicText(
+                stringResource(R.string.map_preparing),
+                style = TextStyle(if (night) ComposeColor.White else ComposeColor.Black, fontSize = 18.sp, textAlign = TextAlign.Center),
+                modifier = Modifier.padding(32.dp),
+            )
+        }
     }
 }
 

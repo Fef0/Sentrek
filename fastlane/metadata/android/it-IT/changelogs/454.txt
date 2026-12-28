@@ -1,0 +1,4 @@
+• Foto satellitari sotto i sentieri: attiva Satellite dal pulsante della mappa o in Impostazioni › Mappa
+• In Italia sono foto aeree, in cui si distinguono i singoli alberi; altrove il dettaglio è di 10 m
+• Per vederle offline, spunta Satellite quando scarichi un’area, o aggiungile a una che hai già
+• Puoi impostare un tuo server per le foto

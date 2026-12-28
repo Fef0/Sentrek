@@ -68,6 +68,8 @@ import app.sentrek.ui.ConfirmDialog
 import app.sentrek.ui.TouchTarget
 import app.sentrek.ui.MapButton
 import app.sentrek.map.MapHeights
+import app.sentrek.map.SatelliteCoverage
+import app.sentrek.map.SatelliteDetail
 import app.sentrek.ui.Format
 import app.sentrek.ui.MapCredit
 import app.sentrek.ui.safeTopPadding
@@ -95,6 +97,8 @@ fun RegionsScreen(
     val status by viewModel.status.collectAsStateWithLifecycle()
     val flyTo by viewModel.flyTo.collectAsStateWithLifecycle()
     val extras by viewModel.extras.collectAsStateWithLifecycle()
+    val satellite by viewModel.satellite.collectAsStateWithLifecycle()
+    val satelliteDetail by viewModel.satelliteDetail.collectAsStateWithLifecycle()
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     var view by remember { mutableStateOf<BoundingBox?>(null) }
@@ -175,6 +179,7 @@ fun RegionsScreen(
             busy = stringResource(R.string.regions_cell_busy),
             pistes = stringResource(R.string.regions_cell_pistes),
             cycling = stringResource(R.string.regions_cell_cycling),
+            satellite = stringResource(R.string.regions_cell_satellite),
         )
         LaunchedEffect(style, view, regions, selection) {
             val s = style ?: return@LaunchedEffect
@@ -211,6 +216,10 @@ fun RegionsScreen(
             estimate = viewModel::estimate,
             extras = extras,
             onToggleExtra = viewModel::toggleExtra,
+            satellite = satellite,
+            onToggleSatellite = viewModel::toggleSatellite,
+            satelliteDetail = satelliteDetail,
+            onSatelliteDetail = viewModel::setSatelliteDetail,
             onSaveExtras = { if (viewModel.extrasToDownload()) overMobile(viewModel::saveExtras) else viewModel.saveExtras() },
             onDownload = download,
             onDelete = {
@@ -283,6 +292,7 @@ private class CellLabels(
     val busy: String,
     val pistes: String,
     val cycling: String,
+    val satellite: String,
 )
 
 private fun cellLooks(
@@ -303,6 +313,8 @@ private fun cellLooks(
                 when {
                     state.complete -> CellLook.Ready to null
                     TrailsDownload.Failed in state.details -> CellLook.Failed to null
+                    state.mapComplete && state.satellite == TrailsDownload.Failed -> CellLook.Failed to null
+                    state.mapComplete -> CellLook.Downloading to labels.satellite
                     state.trails == TrailsDownload.Missing || state.trails == TrailsDownload.Waiting -> CellLook.Downloading to labels.trailsWaiting
                     state.trails == TrailsDownload.Downloading -> CellLook.Downloading to labels.trails
                     TrailsDownload.Retrying in state.details -> CellLook.Downloading to labels.busy
@@ -326,11 +338,17 @@ private fun RegionsPanel(
     @StringRes message: Int?,
     /** What is downloading now, null when nothing is. */
     status: DownloadStatus?,
-    /** About how many bytes downloading these areas takes, and the space left. */
-    estimate: (Collection<RegionCell>) -> Pair<Long, Long>,
+    /** About how many bytes downloading areas, and the photos of areas, takes; and the space left. */
+    estimate: (Collection<RegionCell>, Collection<RegionCell>, SatelliteDetail) -> Pair<Long, Long>,
     /** The extra maps chosen for the selected areas. */
     extras: Set<MapKind>,
     onToggleExtra: (MapKind) -> Unit,
+    /** Whether they get the satellite photos. */
+    satellite: Boolean,
+    onToggleSatellite: () -> Unit,
+    /** How sharp, where there is a choice. */
+    satelliteDetail: SatelliteDetail,
+    onSatelliteDetail: (SatelliteDetail) -> Unit,
     onSaveExtras: () -> Unit,
     onDownload: () -> Unit,
     onDelete: () -> Unit,
@@ -348,9 +366,13 @@ private fun RegionsPanel(
     val toDelete = selection.count { it in regions }
     val trailsFailed = regions.values.count { it.trails == TrailsDownload.Failed }
     val extrasFailed = regions.values.count { TrailsDownload.Failed in it.extras.values }
+    val chosenPhotos = satelliteDetail.takeIf { satellite }
     // Selected areas on the phone whose extra maps aren't the ones chosen.
-    val extrasChanged = selection.any { cell -> regions[cell]?.let { it.extras.keys != extras } == true }
-    val storedBytes = regions.values.sumOf { (it.map as? MapDownload.Ready)?.bytes ?: 0L }
+    val extrasChanged = selection.any { cell ->
+        regions[cell]?.let { it.extras.keys != extras || it.photosDiffer(chosenPhotos) } == true
+    }
+    val satelliteFailed = regions.values.count { it.satellite == TrailsDownload.Failed }
+    val storedBytes = regions.values.sumOf(RegionState::bytes)
     val now = System.currentTimeMillis()
     val old = regions.values.count { it.isOld(now) }
     val selectedDate = selection.mapNotNull { regions[it]?.updatedAt }.minOrNull()
@@ -383,8 +405,9 @@ private fun RegionsPanel(
 
             if (selection.isNotEmpty()) {
                 val new = selection.filter { it !in regions }
-                if (new.isNotEmpty()) {
-                    val (needed, free) = remember(new) { estimate(new) }
+                val photos = if (satellite) selection.filter { regions[it]?.photosToDownload(satelliteDetail) != false } else emptyList()
+                if (new.isNotEmpty() || photos.isNotEmpty()) {
+                    val (needed, free) = remember(new, photos, satelliteDetail) { estimate(new, photos, satelliteDetail) }
                     val size = Formatter.formatShortFileSize(context, needed)
                     val left = Formatter.formatShortFileSize(context, free)
                     if (needed > free) {
@@ -399,11 +422,15 @@ private fun RegionsPanel(
                 }
                 selectedDate?.let { date ->
                     val day = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(date))
-                    val bytes = selection.sumOf { (regions[it]?.map as? MapDownload.Ready)?.bytes ?: 0L }
+                    val bytes = selection.sumOf { regions[it]?.bytes ?: 0L }
                     val size = Formatter.formatShortFileSize(context, bytes)
                     Text(stringResource(R.string.regions_downloaded_on, size, day), style = MaterialTheme.typography.bodyLarge)
                 }
-                MapKinds(extras, onToggleExtra)
+                // The satellite photos outside Italy have one detail: nothing to choose.
+                val chooseDetail = satellite && selection.any { SatelliteCoverage.inItaly(it.bbox) }
+                // One hint at a time: the panel must leave room for the map.
+                MapKinds(extras, onToggleExtra, satellite, onToggleSatellite, showHint = !chooseDetail)
+                if (chooseDetail) PhotoDetail(satelliteDetail, onSatelliteDetail)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     // Three buttons at most, wide enough for gloves: new areas first.
                     if (toDownload > 0) {
@@ -438,13 +465,15 @@ private fun RegionsPanel(
                 }
             }
 
-            if (trailsFailed > 0 || extrasFailed > 0) {
+            if (trailsFailed > 0 || extrasFailed > 0 || satelliteFailed > 0) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         if (trailsFailed > 0) {
                             pluralStringResource(R.plurals.regions_trails_failed, trailsFailed, trailsFailed)
-                        } else {
+                        } else if (extrasFailed > 0) {
                             pluralStringResource(R.plurals.regions_extras_failed, extrasFailed, extrasFailed)
+                        } else {
+                            pluralStringResource(R.plurals.regions_satellite_failed, satelliteFailed, satelliteFailed)
                         },
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.bodyLarge,
@@ -524,10 +553,10 @@ private fun ImportedMapsDialog(
     )
 }
 
-/** Which maps the selected areas get: hiking always, cycling and winter if chosen. */
+/** Which maps the selected areas get: hiking always; cycling, winter and the satellite photos if chosen. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MapKinds(extras: Set<MapKind>, onToggle: (MapKind) -> Unit) {
+private fun MapKinds(extras: Set<MapKind>, onToggle: (MapKind) -> Unit, satellite: Boolean, onToggleSatellite: () -> Unit, showHint: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -537,29 +566,65 @@ private fun MapKinds(extras: Set<MapKind>, onToggle: (MapKind) -> Unit) {
             Text(stringResource(R.string.regions_maps_label), style = MaterialTheme.typography.titleSmall)
             for (kind in MapKind.entries) {
                 val extra = kind in MapKind.extras
-                val selected = !extra || kind in extras
-                FilterChip(
-                    selected = selected,
-                    // Hiking always comes: drawn ticked like the others chosen, not greyed out as
-                    // if it were off. A tap on it does nothing.
-                    onClick = { if (extra) onToggle(kind) },
-                    label = { Text(stringResource(kindName(kind))) },
-                    // A tick: the filled look alone is hard to tell apart in the dark theme.
-                    leadingIcon = if (selected) {
-                        { androidx.compose.material3.Icon(SentrekIcons.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                    } else {
-                        null
-                    },
-                    modifier = Modifier.heightIn(min = TouchTarget),
-                )
+                // Hiking always comes: drawn ticked like the others chosen, not greyed out as
+                // if it were off. A tap on it does nothing.
+                MapChip(stringResource(kindName(kind)), selected = !extra || kind in extras) { if (extra) onToggle(kind) }
+            }
+            MapChip(stringResource(R.string.regions_satellite), selected = satellite, onClick = onToggleSatellite)
+        }
+        if (showHint) {
+            Text(
+                stringResource(R.string.regions_kinds_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** How sharp the downloaded photos of Italy are: the size above follows the choice. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PhotoDetail(detail: SatelliteDetail, onDetail: (SatelliteDetail) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.regions_detail_label), style = MaterialTheme.typography.titleSmall)
+            for (d in SatelliteDetail.entries) {
+                MapChip(stringResource(detailName(d)), selected = d == detail) { onDetail(d) }
             }
         }
         Text(
-            stringResource(R.string.regions_kinds_hint),
+            stringResource(R.string.regions_detail_hint, detail.metresPerPixel),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+private fun detailName(detail: SatelliteDetail) = when (detail) {
+    SatelliteDetail.Low -> R.string.regions_detail_low
+    SatelliteDetail.Medium -> R.string.regions_detail_medium
+    SatelliteDetail.High -> R.string.regions_detail_high
+}
+
+@Composable
+private fun MapChip(name: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(name) },
+        // A tick: the filled look alone is hard to tell apart in the dark theme.
+        leadingIcon = if (selected) {
+            { androidx.compose.material3.Icon(SentrekIcons.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+        } else {
+            null
+        },
+        modifier = Modifier.heightIn(min = TouchTarget),
+    )
 }
 
 private fun kindName(kind: MapKind) = when (kind) {
@@ -602,7 +667,8 @@ private fun DownloadProgress(status: DownloadStatus, onStop: () -> Unit) {
             style = MaterialTheme.typography.bodyLarge,
             color = if (status.waiting == DownloadStatus.Waiting.Network) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
         )
-        val trails = status.step != DownloadStatus.Step.Map && status.step != DownloadStatus.Step.Queued
+        val trails = status.step == DownloadStatus.Step.Trails || status.step == DownloadStatus.Step.Pistes ||
+            status.step == DownloadStatus.Step.Cycling
         if (trails || status.waiting == DownloadStatus.Waiting.Server) {
             Text(
                 stringResource(R.string.regions_trails_explain),

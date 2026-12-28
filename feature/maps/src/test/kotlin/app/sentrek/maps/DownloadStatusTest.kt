@@ -88,4 +88,24 @@ class DownloadStatusTest {
         // Half the map and its trails in: (0.5 × 4 + 1) / 5 = 60% of that area.
         assertEquals((1f + 0.6f + 1f) / 3, status.fraction, 1e-4f)
     }
+
+    @Test
+    fun `satellite photos come last and move the bar as they do`() {
+        val state = area(1, ready).copy(satellite = TrailsDownload.Downloading, satelliteFraction = 0.5f, satelliteBytes = 2_048)
+        val status = downloadStatus(listOf(state), online = true)!!
+        assertEquals(DownloadStatus.Step.Satellite, status.step)
+        assertEquals(2_048L, status.mapBytes)
+        // Map 4 parts, trails 1, photos 1: 5.5 of 6.
+        assertEquals(5.5f / 6, status.fraction, 1e-4f)
+
+        // Sharper photos are more of the download: 10 parts of 15.
+        val sharp = state.copy(satelliteDetail = app.sentrek.map.SatelliteDetail.High)
+        assertEquals(10f / 15, downloadStatus(listOf(sharp), online = true)!!.fraction, 1e-4f)
+
+        // Given up on: over, though the area isn't complete. The map counts as whole.
+        val failed = state.copy(satellite = TrailsDownload.Failed)
+        assertNull(downloadStatus(listOf(failed), online = true))
+        assertEquals(false, failed.complete)
+        assertEquals(true, failed.mapComplete)
+    }
 }

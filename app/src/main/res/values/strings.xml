@@ -410,7 +410,7 @@
     <string name="settings_turnaround_at">Turn back at</string>
     <string name="settings_about">About</string>
     <string name="settings_version">Sentrek %s</string>
-    <string name="settings_credits">Map data © OpenStreetMap contributors, available under the Open Database License (ODbL).\nVector tiles: OpenFreeMap, OpenMapTiles.\nTerrain: Mapzen terrain tiles via AWS Open Data.\nTrail details: Overpass API (FOSSGIS, VK Maps, private.coffee).\nWeather: Open-Meteo.\nAvalanche bulletins: the European avalanche warning services (EAWS, via avalanche.report), Avalanche Canada, the US avalanche centers (avalanche.org).\nMap icons: OpenStreetMap Carto (CC0).</string>
+    <string name="settings_credits">Map data © OpenStreetMap contributors, available under the Open Database License (ODbL).\nVector tiles: OpenFreeMap, OpenMapTiles.\nTerrain: Mapzen terrain tiles via AWS Open Data.\nTrail details: Overpass API (FOSSGIS, VK Maps, private.coffee).\nSatellite photos: EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016), CC BY 4.0.\nAerial photos of Italy: © AGEA, Agenzia per le Erogazioni in Agricoltura, 2022–2024, CC BY 4.0, combined with the satellite photos along the borders.\nWeather: Open-Meteo.\nAvalanche bulletins: the European avalanche warning services (EAWS, via avalanche.report), Avalanche Canada, the US avalanche centers (avalanche.org).\nMap icons: OpenStreetMap Carto (CC0).</string>
     <string name="settings_battery">Battery</string>
     <string name="settings_battery_normal">Normal</string>
     <string name="settings_battery_saver_short">Saver</string>
@@ -696,4 +696,7 @@
     <string name="emergency_huts_none">No huts or shelters within 6 km in the downloaded areas.</string>
     <string name="emergency_huts_walk">%1$s on foot · ↑ %2$s · %3$s</string>
     <string name="emergency_huts_no_way">No way along the paths · %s as the crow flies</string>
+    <string name="map_satellite">Satellite</string>
+    <string name="map_satellite_hint">Aerial photos in Italy, satellite photos with 10 m detail elsewhere. Offline only in areas downloaded with them.</string>
+    <string name="settings_server_satellite_hint">Photos for the satellite map, for example https://example.org/{z}/{x}/{y}.jpg. Your server is used for Italy too.</string>
 </resources>

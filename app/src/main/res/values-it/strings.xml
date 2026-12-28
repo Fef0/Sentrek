@@ -403,7 +403,7 @@
     <string name="settings_turnaround_at">Torna indietro alle</string>
     <string name="settings_about">Informazioni</string>
     <string name="settings_version">Sentrek %s</string>
-    <string name="settings_credits">Dati della mappa © contributori di OpenStreetMap, disponibili con licenza Open Database License (ODbL).\nTile vettoriali: OpenFreeMap, OpenMapTiles.\nTerreno: tile del terreno di Mapzen su AWS Open Data.\nDettagli dei sentieri: Overpass API (FOSSGIS, VK Maps, private.coffee).\nMeteo: Open-Meteo.\nBollettini valanghe: i servizi valanghe europei (EAWS, tramite avalanche.report), Avalanche Canada, i centri valanghe degli Stati Uniti (avalanche.org).\nIcone della mappa: OpenStreetMap Carto (CC0).</string>
+    <string name="settings_credits">Dati della mappa © contributori di OpenStreetMap, disponibili con licenza Open Database License (ODbL).\nTile vettoriali: OpenFreeMap, OpenMapTiles.\nTerreno: tile del terreno di Mapzen su AWS Open Data.\nDettagli dei sentieri: Overpass API (FOSSGIS, VK Maps, private.coffee).\nFoto satellitari: EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016), CC BY 4.0.\nFoto aeree dell’Italia: © AGEA, Agenzia per le Erogazioni in Agricoltura, 2022–2024, CC BY 4.0, unite alle foto satellitari lungo i confini.\nMeteo: Open-Meteo.\nBollettini valanghe: i servizi valanghe europei (EAWS, tramite avalanche.report), Avalanche Canada, i centri valanghe degli Stati Uniti (avalanche.org).\nIcone della mappa: OpenStreetMap Carto (CC0).</string>
     <string name="settings_battery">Batteria</string>
     <string name="settings_battery_normal">Normale</string>
     <string name="settings_battery_saver_short">Risparmio</string>
@@ -689,4 +689,7 @@
     <string name="emergency_huts_none">Nessun rifugio o bivacco entro 6 km nelle zone scaricate.</string>
     <string name="emergency_huts_walk">%1$s a piedi · ↑ %2$s · %3$s</string>
     <string name="emergency_huts_no_way">Nessuna strada lungo i sentieri · %s in linea d’aria</string>
+    <string name="map_satellite">Satellite</string>
+    <string name="map_satellite_hint">Foto aeree in Italia, foto satellitari con dettaglio di 10 m altrove. Offline solo nelle zone scaricate con le foto.</string>
+    <string name="settings_server_satellite_hint">Foto per la mappa satellitare, per esempio https://example.org/{z}/{x}/{y}.jpg. Il tuo server vale anche per l’Italia.</string>
 </resources>

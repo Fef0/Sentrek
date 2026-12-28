@@ -10,6 +10,7 @@ import app.sentrek.feature.maps.R
 import app.sentrek.geo.BoundingBox
 import app.sentrek.geo.RegionCell
 import app.sentrek.geo.overlay.MapKind
+import app.sentrek.map.SatelliteDetail
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +52,27 @@ class RegionsViewModel @Inject constructor(
         _extras.value = _extras.value.let { if (kind in it) it - kind else it + kind }
     }
 
+    /** Whether the selected areas get the satellite photos, chosen as [extras] are. */
+    private val _satellite = MutableStateFlow(repository.lastSatellite)
+    val satellite: StateFlow<Boolean> = _satellite.asStateFlow()
+
+    fun toggleSatellite() {
+        _message.value = null
+        _satellite.value = !_satellite.value
+    }
+
+    /** How sharp the photos are, where there is a choice; used only with [satellite]. */
+    private val _satelliteDetail = MutableStateFlow(repository.lastSatelliteDetail)
+    val satelliteDetail: StateFlow<SatelliteDetail> = _satelliteDetail.asStateFlow()
+
+    fun setSatelliteDetail(detail: SatelliteDetail) {
+        _message.value = null
+        _satelliteDetail.value = detail
+    }
+
+    /** The photos chosen for the selected areas; null for none. */
+    private fun chosenPhotos(): SatelliteDetail? = _satelliteDetail.value.takeIf { _satellite.value }
+
     private val _importing = MutableStateFlow(false)
     val importing: StateFlow<Boolean> = _importing.asStateFlow()
 
@@ -62,12 +84,18 @@ class RegionsViewModel @Inject constructor(
     private val _flyTo = MutableStateFlow<BoundingBox?>(null)
     val flyTo: StateFlow<BoundingBox?> = _flyTo.asStateFlow()
 
-    /** About how many bytes downloading [cells] takes, and the space left on the phone. */
-    fun estimate(cells: Collection<RegionCell>): Pair<Long, Long> = repository.estimatedBytes(cells) to repository.freeBytes()
+    /** About how many bytes downloading [cells] and the photos of [satellite] in [detail] takes, and the space left on the phone. */
+    fun estimate(cells: Collection<RegionCell>, satellite: Collection<RegionCell>, detail: SatelliteDetail): Pair<Long, Long> =
+        repository.estimatedBytes(cells, satellite, detail) to repository.freeBytes()
 
     fun toggle(cell: RegionCell) {
         _message.value = null
-        if (_selection.value.isEmpty()) _extras.value = regions.value[cell]?.extras?.keys ?: repository.lastExtras
+        if (_selection.value.isEmpty()) {
+            val state = regions.value[cell]
+            _extras.value = state?.extras?.keys ?: repository.lastExtras
+            _satellite.value = if (state != null) state.satellite != null else repository.lastSatellite
+            _satelliteDetail.value = state?.satelliteDetail ?: repository.lastSatelliteDetail
+        }
         _selection.value = _selection.value.let { if (cell in it) it - cell else it + cell }
     }
 
@@ -80,8 +108,10 @@ class RegionsViewModel @Inject constructor(
         if (!isOnline(context)) return show(R.string.regions_offline)
         _message.value = null
         // Areas already there get the extra maps too, none taken away.
-        repository.download(_selection.value, _extras.value)
+        repository.download(_selection.value, _extras.value, chosenPhotos())
         repository.lastExtras = _extras.value
+        repository.lastSatellite = _satellite.value
+        repository.lastSatelliteDetail = _satelliteDetail.value
         clearSelection()
     }
 
@@ -90,13 +120,16 @@ class RegionsViewModel @Inject constructor(
         val cells = _selection.value.filter { it in regions.value }
         if (extrasToDownload() && !isOnline(context)) return show(R.string.regions_offline)
         _message.value = null
-        repository.setExtras(cells, _extras.value)
+        repository.setExtras(cells, _extras.value, chosenPhotos())
         clearSelection()
     }
 
     /** Whether [saveExtras] would download something, not only take maps away. */
     fun extrasToDownload(): Boolean = _selection.value.filter { it in regions.value }
-        .any { (_extras.value - regions.value[it]?.extras?.keys.orEmpty()).isNotEmpty() }
+        .any {
+            (_extras.value - regions.value[it]?.extras?.keys.orEmpty()).isNotEmpty() ||
+                regions.value[it]?.photosToDownload(chosenPhotos()) == true
+        }
 
     /** Stops every download; see RegionRepository.stop. */
     fun stopDownloads() {

@@ -71,8 +71,11 @@ object MapContours {
         style.getLayer(ABOVE_LAYER)?.setProperties(visibility(if (show) Property.VISIBLE else Property.NONE))
     }
 
-    /** [terrain] null removes the contours. Call again when [unit] or the map colours change. */
-    fun sync(style: Style, terrain: TerrainTiles?, unit: ElevationUnit, night: Boolean) {
+    /**
+     * [terrain] null removes the contours. Call again when [unit] or the map colours change.
+     * [satellite]: lighter lines, which show on dark woods too.
+     */
+    fun sync(style: Style, terrain: TerrainTiles?, unit: ElevationUnit, night: Boolean, satellite: Boolean = false) {
         style.getLayer(LABELS)?.let(style::removeLayer)
         style.getLayer(LINES)?.let(style::removeLayer)
         style.getSource(SOURCE)?.let(style::removeSource)
@@ -84,7 +87,13 @@ object MapContours {
             .withClip(true)
         style.addSource(CustomGeometrySource(SOURCE, options, Provider(terrain, unit)))
 
-        val line = if (night) "#7a5c40" else "#a5784c"
+        val line = when {
+            satellite -> "#f0d9b0"
+            night -> "#7a5c40"
+            else -> "#a5784c"
+        }
+        // Dark labels get lost on photos, at night too.
+        val darkLabels = night && !satellite
         val index = eq(get(INDEX), literal(true))
         style.addLayerBelow(
             LineLayer(LINES, SOURCE).withProperties(
@@ -109,8 +118,8 @@ object MapContours {
                 textFont(arrayOf("Noto Sans Regular")),
                 textSize(interpolate(linear(), zoom(), stop(13, 9f), stop(16, 11f))),
                 textMaxAngle(30f),
-                textColor(if (night) "#a88a6a" else "#8b6340"),
-                textHaloColor(if (night) "#000000" else "#f4f1ea"),
+                textColor(if (darkLabels) "#a88a6a" else "#8b6340"),
+                textHaloColor(if (darkLabels) "#000000" else "#f4f1ea"),
                 textHaloWidth(1.5f),
             ),
             BELOW_LABELS,

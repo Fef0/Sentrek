@@ -27,6 +27,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -41,10 +42,10 @@ import javax.inject.Singleton
 
 /**
  * Turns battery saver, then stamina mode, on by itself as the battery runs down (Settings >
- * Advanced has the levels), and says so in a notification. Only on the way down and off the
- * charger: a mode turned off by hand stays off until the battery has been charged above its
- * level again. Battery saver also follows the phone's own: on with it, and off with it when
- * that's why it came on. Only while the app is in use (a screen open, a recording or a route
+ * Advanced has the levels), and says so in a notification. Plugged in, a mode the app turned on
+ * goes off, back to the one chosen by hand; unplugged with the battery still low, it comes on
+ * again. A mode turned off by hand stays off until the phone is plugged in. Battery saver also
+ * follows the phone's own: on with it, and off with it when that's why it came on. Only while the app is in use (a screen open, a recording or a route
  * followed): closed, the process may linger a while, but the battery isn't watched any more.
  */
 @Singleton
@@ -55,7 +56,7 @@ class PowerAutoSwitch @Inject constructor(
     private val recorder: Lazy<RecordingRepository>,
     private val follow: Lazy<FollowRepository>,
 ) {
-    private data class Battery(val percent: Int, val charging: Boolean, val phoneSaver: Boolean)
+    private data class Battery(val percent: Int, val pluggedIn: Boolean, val phoneSaver: Boolean)
 
     /** Screens started: 0 with the app closed or in the background. */
     private val shown = MutableStateFlow(0)
@@ -70,8 +71,10 @@ class PowerAutoSwitch @Inject constructor(
                 follow.get().state.map { it != null },
             ) { open, recording, following -> open || recording || following }.distinctUntilChanged()
             inUse.flatMapLatest { on ->
-                if (on) combine(battery(), settings.autoPower, settings.powerMode) { b, auto, mode -> Triple(b, auto, mode) } else emptyFlow()
-            }.collect { (b, auto, mode) -> check(b, auto, mode) }
+                if (on) combine(battery(), settings.autoPower) { battery, _ -> battery } else emptyFlow()
+                // The settings as they are now: the ones waiting in the flow may be older than
+                // what the last check changed.
+            }.collect { check(it, settings.autoPower.first()) }
         }
     }
 
@@ -85,47 +88,61 @@ class PowerAutoSwitch @Inject constructor(
         override fun onActivityDestroyed(activity: Activity) {}
     }
 
-    private suspend fun check(battery: Battery, auto: AutoPower, mode: PowerMode) {
-        if (!auto.enabled) return
-        // The phone's battery saver: on its changes only, so a choice made by hand stands.
-        if (battery.phoneSaver != auto.phoneSaverSeen) {
-            when {
-                battery.phoneSaver && mode == PowerMode.Normal -> {
-                    settings.setPhoneSaver(seen = true, saverByPhone = true)
-                    settings.setBatterySaver(true)
-                    notify(R.string.auto_saver_title, context.getString(R.string.auto_saver_phone_text))
-                    return
-                }
-                !battery.phoneSaver && auto.saverByPhone && mode == PowerMode.Saver -> settings.setBatterySaver(false)
-            }
-            settings.setPhoneSaver(seen = battery.phoneSaver, saverByPhone = false)
+    private suspend fun check(battery: Battery, auto: AutoPower) {
+        val mode = auto.mode
+        if (auto.turnedOn != null && (battery.pluggedIn || chargedSince(battery, auto))) {
+            settings.endAutoMode()
+            NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
             return
         }
-        // Turned off by hand meanwhile: no longer the phone's doing.
-        if (auto.saverByPhone && mode != PowerMode.Saver) settings.setPhoneSaver(seen = auto.phoneSaverSeen, saverByPhone = false)
-        val staminaLow = auto.staminaAt > 0 && !battery.charging && battery.percent <= auto.staminaAt
-        val saverLow = auto.saverAt > 0 && !battery.charging && battery.percent <= auto.saverAt
-        // Armed again once above the level (or charging), so the next time down counts.
+        if (!auto.enabled) return
+        // The phone's battery saver: on its changes only, so a choice made by hand stands.
+        // Plugged in it counts as off, like most phones do by themselves.
+        val phoneSaver = battery.phoneSaver && !battery.pluggedIn
+        if (phoneSaver != auto.phoneSaverSeen) {
+            settings.setPhoneSaverSeen(phoneSaver)
+            when {
+                phoneSaver && mode == PowerMode.Normal -> {
+                    settings.startAutoMode(PowerMode.Saver, byPhone = true)
+                    notify(R.string.auto_saver_title, context.getString(R.string.auto_saver_phone_text))
+                }
+                !phoneSaver && auto.saverByPhone -> {
+                    settings.endAutoMode()
+                    NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+                }
+            }
+            return
+        }
+        val staminaLow = auto.staminaAt > 0 && !battery.pluggedIn && battery.percent <= auto.staminaAt
+        val saverLow = auto.saverAt > 0 && !battery.pluggedIn && battery.percent <= auto.saverAt
+        // Armed again once above the level (or plugged in), so the next time down counts.
         if (!staminaLow && !auto.staminaArmed) settings.setAutoArmed(stamina = true, armed = true)
         if (!saverLow && !auto.saverArmed) settings.setAutoArmed(stamina = false, armed = true)
 
         if (staminaLow && auto.staminaArmed) {
             settings.setAutoArmed(stamina = true, armed = false)
             if (mode != PowerMode.Stamina) {
-                settings.setStaminaMode(true)
+                settings.startAutoMode(PowerMode.Stamina)
                 notify(R.string.auto_stamina_title, context.getString(R.string.auto_stamina_text, battery.percent))
             }
         } else if (saverLow && auto.saverArmed) {
             settings.setAutoArmed(stamina = false, armed = false)
             // Stamina mode already does more.
             if (mode == PowerMode.Normal) {
-                settings.setBatterySaver(true)
+                settings.startAutoMode(PowerMode.Saver)
                 notify(R.string.auto_saver_title, context.getString(R.string.auto_saver_text, battery.percent))
             }
         }
     }
 
-    /** The battery level, whether it's charging and the phone's battery saver, as they change. */
+    /** Charged while the app was closed: unplugged now, but above the level the mode came on at. */
+    private fun chargedSince(battery: Battery, auto: AutoPower): Boolean = when (auto.turnedOn) {
+        PowerMode.Stamina -> battery.percent > auto.staminaAt + SLACK_PERCENT
+        PowerMode.Saver -> !auto.saverByPhone && battery.percent > auto.saverAt + SLACK_PERCENT
+        else -> false
+    }
+
+    /** The battery level, whether it's plugged in and the phone's battery saver, as they change. */
     private fun battery(): Flow<Battery> = callbackFlow {
         val power = context.getSystemService(PowerManager::class.java)
         var last: Intent? = null
@@ -149,9 +166,9 @@ class PowerAutoSwitch @Inject constructor(
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
         if (level < 0 || scale <= 0) return null
-        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
-        return Battery(level * 100 / scale, charging, phoneSaver = false)
+        // Not the charging status: phones that stop at 80% are plugged in but not charging.
+        val pluggedIn = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+        return Battery(level * 100 / scale, pluggedIn, phoneSaver = false)
     }
 
     private fun notify(title: Int, text: String) {
@@ -181,5 +198,8 @@ class PowerAutoSwitch @Inject constructor(
 
         /** One at a time: stamina mode replaces the battery saver notice. */
         const val NOTIFICATION_ID = 3
+
+        /** Battery readings wobble by a point: this much above the level counts as charged. */
+        const val SLACK_PERCENT = 2
     }
 }

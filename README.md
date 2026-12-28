@@ -87,7 +87,7 @@ You can also set a turnaround alarm.
 - Glove mode makes the buttons as big as they go and lets you zoom with the volume keys.
 - The lock button stops rain or your pocket from pressing things.
 - There's large text, dark and black themes, a night map and a full screen mode.
-- Battery saver and stamina mode make the battery last longer on long days. Stamina mode can turn itself on at a battery level you pick.
+- Battery saver and stamina mode make the battery last longer on long days. Both can turn themselves on at a battery level you pick, and off when you plug the phone in.
 - Even without them, the map only draws at full speed while you touch it, and the GPS slows down while you're only looking at the map.
 
 ### Safety

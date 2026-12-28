@@ -309,7 +309,7 @@ class HomeViewModel @Inject constructor(
     val battery: StateFlow<BatteryWatch.State?> = batteryWatch.state
 
     fun setStaminaMode() {
-        viewModelScope.launch { settings.setStaminaMode(true) }
+        viewModelScope.launch { settings.setPowerMode(PowerMode.Stamina) }
     }
 
     /** The last place with a phone signal, while there is none here; null otherwise. */

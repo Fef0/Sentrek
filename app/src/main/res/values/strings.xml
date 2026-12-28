@@ -334,7 +334,7 @@
     <string name="settings_auto_saver">Battery saver on at</string>
     <string name="settings_auto_stamina">Stamina mode on at</string>
     <string name="settings_auto_power">Automatic battery modes</string>
-    <string name="settings_auto_hint">When you’re not charging, battery saver and then stamina mode turn on by themselves as the battery runs down. Battery saver also turns on with your phone’s own battery saver. If you turn a mode off yourself, it stays off until the battery has been charged above that level again.</string>
+    <string name="settings_auto_hint">Battery saver and then stamina mode turn on by themselves as the battery runs down, and off when you plug the phone in. If the battery is still low when you unplug it, they come back on. Battery saver also turns on with your phone’s own battery saver. A mode you turn on yourself stays on, and one you turn off stays off until you plug the phone in.</string>
     <string name="auto_channel">Battery modes</string>
     <string name="auto_saver_title">Battery saver on</string>
     <string name="auto_saver_text">Battery at %d%%. Slower GPS and no contour lines from now on. You can turn it off in Settings.</string>

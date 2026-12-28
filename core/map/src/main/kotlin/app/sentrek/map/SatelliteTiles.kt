@@ -123,7 +123,7 @@ internal object SatelliteTiles : Interceptor {
     }
 
     private fun photo(chain: Interceptor.Chain, z: Int, x: Int, y: Int): ByteArray? {
-        if (Server.Satellite in ServerRoutes.custom) return fetch(chain, "$EOX/$z/$y/$x.jpg")
+        ServerRoutes.customFor(Server.Satellite)?.let { return fetch(chain, customUrl(it, z, x, y)) }
         if (z < SatelliteCoverage.ITALY_MIN_ZOOM || !SatelliteCoverage.inItaly(SatelliteCoverage.box(z, x, y))) {
             return if (z <= SatelliteCoverage.WORLD_MAX_ZOOM) mosaic(chain, z, x, y) else null
         }
@@ -175,6 +175,10 @@ internal object SatelliteTiles : Interceptor {
             it.toByteArray()
         }
     }
+
+    /** A tile on the user's [server]: its address with the numbers filled in, or in the mosaic's order after it. */
+    internal fun customUrl(server: String, z: Int, x: Int, y: Int): String =
+        if ("{z}" in server) MapTiles.url(server, z, x, y) else "${server.trimEnd('/')}/$z/$y/$x.jpg"
 
     private fun mosaic(chain: Interceptor.Chain, z: Int, x: Int, y: Int): ByteArray? {
         val key = Triple(z, x, y)

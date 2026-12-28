@@ -691,5 +691,5 @@
     <string name="emergency_huts_no_way">Nessuna strada lungo i sentieri · %s in linea d’aria</string>
     <string name="map_satellite">Satellite</string>
     <string name="map_satellite_hint">Foto aeree in Italia, foto satellitari con dettaglio di 10 m altrove. Offline solo nelle zone scaricate con le foto.</string>
-    <string name="settings_server_satellite_hint">Foto per la mappa satellitare, come tile JPEG (z/y/x.jpg). Il tuo server vale anche per l’Italia.</string>
+    <string name="settings_server_satellite_hint">Foto per la mappa satellitare, per esempio https://example.org/{z}/{x}/{y}.jpg. Il tuo server vale anche per l’Italia.</string>
 </resources>

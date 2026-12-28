@@ -23,7 +23,7 @@ enum class Server(val defaults: List<String>, private val prefix: Boolean) {
         prefix = false,
     ),
 
-    /** Satellite photos: JPEG tiles, `{z}/{y}/{x}.jpg`. One set here replaces the aerial photos too ([SatelliteTiles]). */
+    /** Satellite photos: an address with `{z}`, `{x}` and `{y}` in it, or one followed by `{z}/{y}/{x}.jpg`. One set here replaces the aerial photos too ([SatelliteTiles]). */
     Satellite(listOf("https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/"), prefix = true);
 
     /** [url] on [custom] instead, or null when it isn't one of this server's. */
@@ -53,6 +53,12 @@ object ServerRoutes {
             field = value
             known.countDown()
         }
+
+    /** The user's own address for [server], if any; waits as [rewrite] does. */
+    internal fun customFor(server: Server): String? {
+        known.await(KNOWN_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+        return custom[server]
+    }
 
     /**
      * Called for each request, off the main thread. The first ones of a start wait briefly

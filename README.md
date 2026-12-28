@@ -106,7 +106,7 @@ You can also set a turnaround alarm.
 ### Your own servers
 Sentrek gets its data from free public services, so it doesn't depend on a server of mine. If one of them shuts down or changes its rules, you can host your own copy and point the app to it in Settings › Advanced › Servers. This works for:
 - map tiles (any server in the OpenFreeMap format)
-- satellite photos (JPEG tiles; yours replaces the Italian aerial photos too)
+- satellite photos (an address such as `https://example.org/{z}/{x}/{y}.jpg`; yours replaces the Italian aerial photos too)
 - terrain (Terrarium elevation tiles)
 - trail details (any Overpass API server)
 

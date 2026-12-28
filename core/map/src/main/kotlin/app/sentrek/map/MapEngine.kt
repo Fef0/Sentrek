@@ -1,6 +1,9 @@
 package app.sentrek.map
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.Dispatcher
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -10,6 +13,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.maplibre.android.MapLibre
 import org.maplibre.android.module.http.HttpRequestUtil
+import kotlin.concurrent.thread
 
 object MapEngine {
     /**
@@ -22,6 +26,14 @@ object MapEngine {
     lateinit var httpClient: OkHttpClient
         private set
 
+    private val _ready = MutableStateFlow(false)
+
+    /**
+     * The stored maps are in order: until then nothing of MapLibre may open them ([MapStore]).
+     * True from the start, but for the first one after an update from an older version.
+     */
+    val ready: StateFlow<Boolean> = _ready.asStateFlow()
+
     /** Call once from Application.onCreate. */
     fun init(context: Context, appVersion: String) {
         MapLibre.getInstance(context)
@@ -30,6 +42,7 @@ object MapEngine {
             .dispatcher(Dispatcher().apply { maxRequestsPerHost = MAX_REQUESTS_PER_HOST })
             // First: the tiles it asks for pass through the others.
             .addInterceptor(SatelliteTiles)
+            .addInterceptor(MapTiles)
             .addInterceptor(ServerInterceptor)
             .addInterceptor(BundledAssetInterceptor(context.applicationContext))
             .addInterceptor(MapSlopes.Tiles)
@@ -38,6 +51,14 @@ object MapEngine {
             }
             .build()
         HttpRequestUtil.setOkHttpClient(httpClient)
+        if (MapStore.needsMove(context)) {
+            thread(name = "map-store") {
+                MapStore.moveToFixedAddress(context)
+                _ready.value = true
+            }
+        } else {
+            _ready.value = true
+        }
     }
 }
 

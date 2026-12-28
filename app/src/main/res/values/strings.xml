@@ -698,5 +698,5 @@
     <string name="emergency_huts_no_way">No way along the paths · %s as the crow flies</string>
     <string name="map_satellite">Satellite</string>
     <string name="map_satellite_hint">Aerial photos in Italy, satellite photos with 10 m detail elsewhere. Offline only in areas downloaded with them.</string>
-    <string name="settings_server_satellite_hint">Photos for the satellite map, as JPEG tiles (z/y/x.jpg). Your server is used for Italy too.</string>
+    <string name="settings_server_satellite_hint">Photos for the satellite map, for example https://example.org/{z}/{x}/{y}.jpg. Your server is used for Italy too.</string>
 </resources>
